@@ -1,0 +1,39 @@
+{
+ "weekday": {
+  "Mon": 1.0019,
+  "Tue": 0.8634,
+  "Wed": 0.8774,
+  "Thu": 1.0123,
+  "Fri": 1.108,
+  "Sat": 0.9781,
+  "Sun": 1.1589
+ },
+ "days_ahead": {
+  "0-6": 1.6402,
+  "7-13": 1.2443,
+  "14-20": 1.0713,
+  "21-34": 1.0078,
+  "35-59": 1.0,
+  "60-119": 0.9439,
+  "120-400": 1.0788
+ },
+ "holiday": {
+  "-4": 1.1684,
+  "-3": 1.1867,
+  "-2": 1.1903,
+  "-1": 1.1028,
+  "0": 1.2359,
+  "1": 1.2522,
+  "2": 1.2033,
+  "3": 1.1844,
+  "4": 0.9897
+ },
+ "rows_used": 1491003,
+ "backtest": {
+  "windows": 4569,
+  "model_pick_within_10pct_of_cheapest_date": 0.663,
+  "random_pick_within_10pct": 0.422,
+  "test": "searches made 2026-07-01 onward, departures 14-120 days ahead, 14-day windows",
+  "fit": "searches made before 2026-06-01"
+ }
+}

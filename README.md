@@ -1,6 +1,6 @@
 # Fairwinds Routefinder: make your flexibility an advantage
 
-**Door-to-door US travel search that predicts first and checks last.** You give it your door, a destination and a day. It finds every airport you can reach and every route between them, ranks the door-to-door trips from public data, and pays for a live price check on the top 5 only.
+**Door-to-door US travel search that predicts first and checks last.** You give it your door (a street address), a destination and **the days that could work**. It finds every airport you can reach, every route and every date in your window, predicts and ranks those door-to-door scenarios from public data, and pays for a live price check on the top 5 only.
 
 *CPSC 1710 (Intro to AI Applications), final project, Fall 2026 · Leopold Forest · solo project, built with Claude Code as technical co-founder*
 
@@ -11,7 +11,7 @@
 | **Slides** | [fama-french.github.io/fairwinds-presentation](https://fama-french.github.io/fairwinds-presentation/) |
 | **Talk (video)** | [loom.com/share/f0e4916010174f6f8ec72d7cdd3f4b51](https://www.loom.com/share/f0e4916010174f6f8ec72d7cdd3f4b51) |
 
-![The live demo: New Haven (ZIP 06511) to Chicago on 7 Jan 2027. The engine ranked 34 door-to-door scenarios in 1.3 s; one live search checked the top 5. The real cheapest and fastest trip, HVN→ORD at $59, is our #1.](figures/screens/demo-new-haven-chicago.png)
+![The live demo, from a street address at Yale to Chicago, any day from 11 to 20 Jan 2027: 31 routings × 10 days = 265 scenarios ranked in 1.6 s, a predicted-price calendar, and the top 5 checked live (2 searches, one per date). The three scenarios whose routing was found live are all inside the predicted range, and the fastest real trip is one of our 5. The #1 (HVN, 12 minutes from the door) is flagged: that route flies 2.6 times a week, so it is only ~37% likely to fly on a Tuesday, and indeed it didn't.](figures/screens/demo-new-haven-chicago.png)
 
 ---
 
@@ -29,7 +29,7 @@ Four weekends and three ways to wrap four days around each gives 12 date windows
 
 ### The idea: predict first, check last
 
-Predict which trips are best from free public data, then pay to check **only the top 5**. Checking the top 5 of a round trip costs 10 searches instead of 864, **86× cheaper**. The demo built for this report goes further: one multi-airport search checks all five scenarios at once.
+Predict which trips are best from free public data, then pay to check **only the top 5**. Checking the top 5 of a round trip costs 10 searches instead of 864, **86× cheaper**. The demo built for this report needs even fewer: one multi-airport search per date checks every top-5 scenario on that date.
 
 ![Live searches needed for one flexible trip.](figures/searches.png)
 
@@ -42,10 +42,11 @@ I visited Alibaba (Hangzhou) and Trip.com, the team behind TripGenie and TrainPa
 ## 2. How it works (methods)
 
 ```
- your door ──▶ 1. what's possible ──▶ 2. rank (plain code) ──▶ 3. predict the price ──▶ 4. live-check the top 5
-              airports in reach,       non-stops first, ground     likely fare + range       one search, matched back
-              routes by month,         time, frequency; one-stops  (DOT fares; neural        to each scenario
-              ground legs              by expected trip time       price model in research)
+ your door ──▶ 1. what's possible ──▶ 2. every scenario ──▶ 3. predict & rank ──▶ 4. live-check the top 5
+ + days that   airports in reach,      routing × each day    price per date (typical   one search per date,
+   could work  routes by month,        it usually flies;     fare × date effects);     matched back to each
+               ground legs             door-to-door time     value = price + time      scenario
+                                       incl. connection risk + risk it doesn't fly
 ```
 
 ### 2.1 Data: free and public only
@@ -73,18 +74,20 @@ Why not let an LLM plan? On the TravelPlanner benchmark (Xie et al., 2024), GPT-
 
 ### 2.3 The price layer
 
-- **In the engine (and the demo):** a *likely* one-way fare and a range from the DOT Consumer Airfare Report, calibrated so the range holds about 8 in 10 real prices.
+- **In the engine:** a *likely* one-way fare and a range from the DOT Consumer Airfare Report, calibrated so the range holds about 8 in 10 real prices. That is a typical price for a route and a quarter. It can't tell one day from another.
+- **Date effects (the demo):** to rank *dates*, a plain log-linear model learned from 1.5 million public "lowest price of the day" observations, fitted *within* each route and search day so a route's own price level cancels out. It learns three multipliers: day of the week (Tuesday −14%, Wednesday −12%, Friday +11%, Sunday +16%), days before departure (last week +64%, 2 months ahead −6%) and distance to a major holiday (about +20%). Predicted price = typical fare × these factors. [`demo-web/date_factors.py`](demo-web/date_factors.py) fits and backtests it; the factors are in [`date_factors.json`](demo-web/date_factors.json).
 - **In research (branch `exp/price-engine`):** a ReLU neural network (4 layers of 512) that reads the last price seen, days before departure, holidays, competition, the government's average fare and prices on nearby dates. Like a language model's distribution over the next word, it outputs **a probability for every price move**. We quote the price whose ±10% window holds the most probability, and that probability is the confidence. A price is promised only when the network is confident enough that **every** unseen test month holds ≥ 90%. Later versions use attention over a grid of 11 nearby flight dates, and average 3–4 networks.
 - Training data: 3.96 million public fares (2022–2026), later 5.28 million. Always trained on the past and tested on months it never saw.
 
-### 2.4 The live check (this demo)
+### 2.4 Flexible dates and the live check (this demo)
 
-1. The engine ranks every scenario for the chosen date and keeps the top 5.
-2. **One** Google Flights search (via SerpApi) covers all their origin airports × destination airports for that date: one way, economy, up to one stop. Only airport codes and a date are sent; never the user's address.
-3. Each real itinerary is matched back to its scenario by routing (origin, connection, destination). A price is compared with the prediction **only when the routing is the same**. Otherwise the card says so.
-4. The page also reports the cheapest and fastest real trips across everything found, and whether they are among our 5: the honest test of the ranking.
+1. **Scenarios.** Every routing the engine finds, on every day of the user's window (up to 21 days) that it usually flies. Flying days come from typical schedules; when they're unknown, the chance it flies that day is the weekly frequency ÷ 7, and lower for uncertain or seasonal routes.
+2. **Ranking (plain code).** *Best value* = predicted price + $30 per hour door to door + $150 × the chance the flight doesn't fly that day. *Cheapest* and *fastest* are also offered. The top 5 keep at most 2 dates per routing and one routing per airport pair and day, so they stay diverse.
+3. **Live check.** For each date in the top 5, **one** Google Flights search (via SerpApi) covers all origin airports × destination airports used on that date: one way, economy, up to one stop. Only airport codes and dates are sent, never the user's address.
+4. Each real itinerary is matched back to its scenario by routing (origin, connection, destination) and date. A price is compared with the prediction **only when the routing is the same**. Otherwise the card says so.
+5. The page also reports the cheapest and fastest real trips across everything found, and whether they are among our 5: the honest test of the ranking.
 
-Guardrails: password gate; responses cached (the same airports and date cost nothing); hard caps of 20 live searches a day and 90 in total, after which the demo shows predictions only.
+Guardrails: password gate; responses cached (the same airports and date cost nothing); hard caps of 30 live searches a day and 90 in total, after which the demo shows predictions only.
 
 ---
 
@@ -122,16 +125,20 @@ So the network's job changed from *guessing the price* to **knowing when it can 
 
 *Test: July–September 2026, 5.28 M public Google Flights prices. Ceiling with perfect selection: 81–84% at under 3 months.*
 
-### The live demo, first runs (11 Dec 2026)
+### Ranking dates: does the date model pick cheap days?
 
-| Trip | Scenarios ranked | Real itineraries (1 search) | Ranking check | Prices |
+Fitted on searches made before June 2026 and tested on searches made from July 2026 (4,569 two-week windows, departures 14–120 days ahead): the date we predict cheapest costs within 10% of the real cheapest date **66.3%** of the time, against **42.2%** for a date picked at random.
+
+### The live demo, flexible dates (11 Dec 2026, window 11–20 Jan 2027, best value)
+
+| Trip | Scenarios ranked | Live searches | Ranking check | Prices |
 |---|---|---|---|---|
-| New Haven (06511) → Chicago, Thu 7 Jan 2027 | 34 in 1.3 s | 57 | real cheapest **and** fastest trip = our #1 (HVN→ORD, $59) | inside our range for 1 of 5; 3 of the 4 misses were live fares 37–43% *below* the quarterly typical fare |
-| Princeton, NJ → South Florida, Fri 22 Jan 2027 | 57 in 1.6 s | 44 | fastest real trip (EWR→FLL) in our 5; cheapest (PHL→FLL, $78) **not** | inside range for 2 of the 3 same-routing matches |
+| 165 Whitney Ave, New Haven → Chicago | 31 routings × 10 days = 265, in 1.6 s | 2 (60 itineraries) | fastest real trip (LGA→MDW, Tue 19 Jan) is one of our 5; the cheapest real trip ($98, a 9 h one-stop) uses the same airports as one of them | 3 of 3 same-routing matches inside the predicted range; #1 and #2 (HVN, ~37% likely to fly on a Tuesday) didn't fly those days |
+| Princeton, NJ → South Florida | 54 × 10 = 429, in 1.6 s | 5 (26 itineraries) | all 5 flew on their predicted days; the real cheapest **and** fastest trip (TTN→FLL, Sun 17 Jan, $44) is one of our 5 | inside the range for 1 of 5: Allegiant's fares ran from $44 to $175 on the same route |
 
-![Princeton → Miami: three scenarios match their routing and two prices fall inside the range. For TTN→FLL the predicted non-stop (0.9 flights a week) doesn't fly that day, and the card says so rather than comparing a different routing.](figures/screens/demo-princeton-miami.png)
+![Princeton → South Florida, any day 11–20 Jan: the predicted-price calendar on top, then the top 5. Every scenario flew on its predicted day, and the real cheapest and fastest trip ($44, Sunday 17 Jan) is #4. The prices show the limit: an ultra-low-cost carrier's fare moved from $44 to $175 between days, far outside any typical-fare range.](figures/screens/demo-princeton-miami.png)
 
-These two runs are illustrations, not a benchmark. The scored benchmark is the 36-trip check above.
+These runs are illustrations, not a benchmark. The scored benchmarks are the 36-trip check and the date backtest above.
 
 ---
 
@@ -140,18 +147,19 @@ These two runs are illustrations, not a benchmark. The scored benchmark is the 3
 **What I'd defend.**
 
 - The ranking finds the right trips: 97% of the time the fastest real trip is in the top 5, measured on dates the system never saw. That's exactly the property "predict first, check last" needs: the live check only has to confirm the price of a short list that already contains the answer.
-- The demo shows it end to end: one search instead of hundreds, and the real best trip shows up among the five.
+- The demo shows it end to end on the real problem, a flexible door and flexible dates: hundreds of scenarios predicted in under 2 seconds, 2–5 paid searches, and in both runs the real fastest trip (and, from Princeton, the real cheapest) was among the five.
 
 **What I'd caveat.**
 
-- **Predicted prices are typical prices, not today's price.** In the New Haven run, 3 of the 4 price misses were live January fares 37–43% *below* the quarterly typical fare (the fourth was 50% above). That's exactly the freshness finding: without a recent price, nobody (no model I tried) predicts one day's fare well. Hence the live check.
+- **Predicted prices are typical prices adjusted by date, not today's price.** Date effects pick better days than chance (66% vs 42%), but a single fare can still be far off: from Princeton, the same Allegiant route cost $44 one day and $175 another. That's exactly the freshness finding: without a recent price, nobody (no model I tried) predicts one day's fare well. Hence the live check.
+- **Rare routes are a trap for cheap-date ranking.** A route that flies twice a week looks cheap on every day of the window. The demo now prices in the chance that it doesn't fly that day, but flying days for small airlines are often unknown in public data.
 - **Small real-results samples.** The Google Flights checks cover 36–39 trips (the free plan allows 250 searches a month). The route and schedule checks are large (thousands of routes); the price-promise tests cover one 2026 dataset of 50 routes and three test months.
 - **Route data runs through July 2026.** Seasons and schedules after that are predictions, and the watcher catches announced changes.
-- **Scope:** one way, economy, up to one stop, US only. A multi-airport search returns a capped list, so a route can be missing from it even when it flies (the demo says so).
+- **Scope:** one way, economy, up to one stop, US only, windows of up to 21 days. A multi-airport search returns a capped list, so a route can be missing from it even when it flies (the demo says so).
 
 **Broader implications.** The expensive part of travel search is the live price, not the search logic. A system that knows *where* to look, and *how sure* it is, can offer flexible search at about 1% of the brute-force cost. The live checks it buys become, over time, the fresh-price dataset that makes the predictions better: the flywheel and the moat.
 
-**Next.** Store every live check and feed it back into the price model (fresh prices are the ceiling); date windows (the 876-scenario case) on top of the single date; round trips; a "how sure" label on every shown price; Stage 3, booking links.
+**Next.** Store every live check and feed it back into the price model (fresh prices are the ceiling); round trips and trip lengths (the full 876-scenario case); swap the date multipliers for the neural price model where a recent price exists; a "how sure" label on every shown price; Stage 3, booking links.
 
 ---
 
@@ -169,7 +177,7 @@ These two runs are illustrations, not a benchmark. The scored benchmark is the 3
 | Path | What |
 |---|---|
 | `README.md` | this report (also rendered as a web page: `index.html`, served by GitHub Pages) |
-| `demo-web/` | the demo's web layer: `app.py` (FastAPI: login, ranking and live-check endpoints, code browser), `live.py` (the one-search live check and matching), `static/` (pages) |
+| `demo-web/` | the demo's web layer: `app.py` (FastAPI: login, flexible-date scenarios and ranking, live-check endpoints, code browser), `date_factors.py` / `.json` (date effects: fit and backtest), `live.py` (the per-date live check and matching), `static/` (pages) |
 | `figures/` | the charts (`make_figures.py` regenerates them from the measured numbers) and screenshots |
 
 **Running the engine and the demo** (from the full source; Python 3.12+ and [uv](https://docs.astral.sh/uv/)):
@@ -185,7 +193,7 @@ echo "DEMO_PASSWORD=choose-one" >> .env     # and SERPAPI_API_KEY=... for live c
 uv run --group demo uvicorn demo.app:app --port 8000
 ```
 
-`uv run python -I demo/package.py OUT_DIR` builds the deployable folder and the source export. The live site runs on an Azure VM (Ubuntu 24.04, Caddy for HTTPS, a systemd service): about 1–2 s per ranking, 5–60 s per live check.
+`uv run python -I demo/package.py OUT_DIR` builds the deployable folder and the source export. The live site runs on an Azure VM (Ubuntu 24.04, Caddy for HTTPS, a systemd service): about 1–2 s to rank a 10-day window, 10–90 s for the live checks.
 
 **Regenerate the charts:** `pip install matplotlib && python figures/make_figures.py`.
 

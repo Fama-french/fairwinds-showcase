@@ -13,23 +13,24 @@
   </header>
 
   <div class="kicker">Predict first, check last</div>
-  <h1>From your door, <span class="neon">anywhere in the US</span>.</h1>
-  <p class="sub">Type where you start (street address, ZIP or town), where you're going and the day you fly.
-    The engine ranks every door-to-door scenario from public data (airports within reach, routes, seasons,
-    connections, delays, typical fares), then checks <b>only the top 5</b> against live flight prices in a single search.</p>
+  <h1>Flexible on <span class="neon">place</span> and <span class="neon">time</span>.</h1>
+  <p class="sub">Start from your door (a street address, ZIP or town), say where you're going and <b>which days could work</b>.
+    The engine predicts every door-to-door scenario (every airport you can reach × every route × every date in your window)
+    from public data, ranks them, then checks <b>only the top 5</b> against live flight prices.</p>
 
   <form class="search panel" id="f">
-    <div><label for="origin">From (your door)</label><input id="origin" required placeholder="e.g. 165 Whitney Ave, New Haven, CT" value="06511"></div>
+    <div><label for="origin">From (your door)</label><input id="origin" required placeholder="e.g. 165 Whitney Ave, New Haven, CT" value="165 Whitney Ave, New Haven, CT"></div>
     <div><label for="destination">To</label><input id="destination" required placeholder="City, airport code or state" value="Chicago"></div>
-    <div><label for="day">Date</label><input id="day" type="date" required></div>
+    <div><label for="day_from">Earliest day</label><input id="day_from" type="date" required></div>
+    <div><label for="day_to">Latest day</label><input id="day_to" type="date" required></div>
     <div><label for="drive">Max to airport</label>
       <select id="drive"><option value="1">1 h</option><option value="1.5">1 h 30</option><option value="2">2 h</option><option value="2.5" selected>2 h 30</option><option value="3">3 h</option><option value="4">4 h</option></select></div>
     <div><label for="sort">Rank by</label>
-      <select id="sort"><option value="time">Fastest door-to-door</option><option value="cost">Cheapest predicted</option></select></div>
+      <select id="sort"><option value="value">Best value</option><option value="cost">Cheapest</option><option value="time">Fastest</option></select></div>
     <button id="go" type="submit">Find trips</button>
   </form>
   <div class="examples">Try:
-    <a data-o="06511" data-d="Chicago">New Haven → Chicago</a>
+    <a data-o="165 Whitney Ave, New Haven, CT" data-d="Chicago">Yale → Chicago</a>
     <a data-o="Boulder, CO" data-d="San Francisco">Boulder → San Francisco</a>
     <a data-o="Princeton, NJ" data-d="Miami">Princeton → Miami</a>
     <a data-o="Bozeman, MT" data-d="Savannah">Bozeman → Savannah</a>
@@ -40,9 +41,9 @@
 
   <div class="how" id="how">
     <div class="panel"><b>1 · What's possible</b>Airports within your drive or train time; which routes fly in your month (public flight records, timetables, route announcements).</div>
-    <div class="panel"><b>2 · Rank, in plain code</b>Non-stops first, then ground time and frequency; one-stops by expected trip time including the chance of missing the connection.</div>
-    <div class="panel"><b>3 · Predict the price</b>A likely one-way fare and a range that held about 8 in 10 real prices in our checks (government fare data).</div>
-    <div class="panel"><b>4 · Check the top 5 live</b>One multi-airport Google Flights search (via SerpApi) for the top 5 only: 1 search instead of hundreds.</div>
+    <div class="panel"><b>2 · Every scenario</b>Each routing on each day of your window it usually flies, with door-to-door time incl. connection risk.</div>
+    <div class="panel"><b>3 · Predict the price, per date</b>The route's typical fare (government data) × learned date effects: weekday, how far ahead, holidays (from 5 M public fares).</div>
+    <div class="panel"><b>4 · Check the top 5 live</b>Google Flights (via SerpApi) for the top 5 only, one search per date: a handful of searches instead of hundreds.</div>
   </div>
 
   <footer>CPSC 1710 final project · Leopold Forest · December 2026. Predictions come from public data (BTS, DOT, OpenStreetMap, Census, public timetables).
@@ -56,17 +57,19 @@ const hm = m => m == null ? '—' : `${Math.floor(m / 60)}h${String(Math.round(m
 const usd = v => v == null ? '—' : '$' + Math.round(v).toLocaleString('en-US');
 const modeName = {car: 'car', car_or_train: 'car or train', train: 'train', transit: 'public transport'};
 
-// default date: 3 weeks out, on a Thursday
-(() => { const d = new Date(); d.setDate(d.getDate() + 21 + ((4 - d.getDay() + 7) % 7));
-  $('#day').value = d.toISOString().slice(0, 10);
-  const min = new Date(); min.setDate(min.getDate() + 1); $('#day').min = min.toISOString().slice(0, 10);
-  const max = new Date(); max.setDate(max.getDate() + 330); $('#day').max = max.toISOString().slice(0, 10); })();
+// default window: the 10 days starting about 4 weeks out, on a Monday
+const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+(() => { const d = new Date(); d.setDate(d.getDate() + 28 + ((1 - d.getDay() + 7) % 7));
+  $('#day_from').value = iso(d); const e = new Date(d); e.setDate(e.getDate() + 9); $('#day_to').value = iso(e);
+  const min = new Date(); min.setDate(min.getDate() + 1); const max = new Date(); max.setDate(max.getDate() + 330);
+  for (const id of ['#day_from', '#day_to']) { $(id).min = iso(min); $(id).max = iso(max); } })();
 
 document.querySelectorAll('.examples a').forEach(a => a.onclick = () => {
   $('#origin').value = a.dataset.o; $('#destination').value = a.dataset.d; $('#f').requestSubmit(); });
 
 function body() {
-  return JSON.stringify({origin: $('#origin').value, destination: $('#destination').value, day: $('#day').value,
+  return JSON.stringify({origin: $('#origin').value, destination: $('#destination').value,
+    day_from: $('#day_from').value, day_to: $('#day_to').value,
     max_drive_hours: +$('#drive').value, sort: $('#sort').value});
 }
 
@@ -81,8 +84,20 @@ async function post(url) {
 function steps(state) {
   const s = (i, t, d) => `<div class="step ${state[i]}"><div class="n">STEP ${i + 1}</div><div class="t">${t}</div><div class="d" id="sd${i}">${d}</div></div>`;
   return `<div class="steps">${s(0, 'Find your airports', 'Ground time from your door to every airport in reach')}
-    ${s(1, 'Rank every scenario', 'Routes, seasons, connections, delays, predicted fare')}
-    ${s(2, 'Live-check the top 5', 'One search across their airports, then matched back')}</div>`;
+    ${s(1, 'Predict & rank every scenario', 'Routes × dates: season, schedule days, connections, delays, date-level price')}
+    ${s(2, 'Live-check the top 5', 'One search per date, then matched back')}</div>`;
+}
+
+function calendarStrip(r) {
+  const vals = r.calendar.filter(c => c.cheapest).map(c => c.cheapest);
+  if (!vals.length) return '';
+  const lo = Math.min(...vals), hi = Math.max(...vals);
+  const bars = r.calendar.map(c => {
+    const h = c.cheapest ? 18 + 62 * (c.cheapest - lo) / Math.max(1, hi - lo) : 0;
+    return `<div class="day ${c.in_top ? 'top' : ''}" title="${esc(c.date)}: ${c.scenarios} scenarios">
+      <div class="v">${c.cheapest ? usd(c.cheapest) : '—'}</div><div class="bar" style="height:${h}px"></div><div class="l">${esc(c.label)}</div></div>`;
+  }).join('');
+  return `<div class="panel cal"><div class="calh">Cheapest predicted fare per day <span>· highlighted: days in the top 5</span></div><div class="days">${bars}</div></div>`;
 }
 
 function scenarioCard(s, i) {
@@ -92,11 +107,14 @@ function scenarioCard(s, i) {
   const ontime = s.legs[0].on_time != null ? `<span class="tag">on time ${Math.round(s.legs[0].on_time * 100)}%</span>` : '';
   const risk = s.missed_connection_risk ? `<span class="tag warn">missed-connection risk ${esc(s.missed_connection_risk)}</span>` : '';
   const alt = (s.ground_alternatives || []).map(g => `${modeName[g.mode] || g.mode} ${hm(g.minutes)}${g.fare ? ' · ' + usd(g.fare) : ''}`).join(' · ');
-  const fare = s.fare ? `<div class="price">${usd(s.fare.likely)} <small>${usd(s.fare.low)}–${usd(s.fare.high)}</small></div><div class="meta">${esc(s.fare.basis)}</div>` : '<div class="pending">no fare data for this market</div>';
+  const why = (s.price_why || []).map(w => `<span class="tag">${esc(w)}</span>`).join('');
+  const fare = s.fare ? `<div class="price">${usd(s.fare.likely)} <small>${usd(s.fare.low)}–${usd(s.fare.high)}</small></div>
+    <div class="meta">typical ${usd(s.fare.typical)} (${esc(s.fare.basis)}) × date ${s.fare.factor.toFixed(2)}</div><div>${why}</div>
+    ${s.p_flies < 0.8 ? `<div><span class="tag warn">flies that day: ~${Math.round(s.p_flies * 100)}% likely</span></div>` : ''}` : '<div class="pending">no fare data for this market</div>';
   return `<div class="card" style="animation-delay:${i * 60}ms">
     <div class="rank">${s.rank}</div>
     <div>
-      <div class="route">${route}</div>
+      <div class="route">${route} <span class="tag date">${esc(s.date_label)}</span></div>
       <div class="meta">${esc(s.origin_city)} → ${esc(s.dest_city)} · ${s.nonstop ? 'non-stop' : 'one stop'} · ${esc(air)}</div>
       <div class="meta">Door-to-door <b>${s.door_estimated ? '~' : ''}${hm(s.door_minutes)}</b> · to airport <b>${hm(s.ground.minutes)}</b> by ${esc(modeName[s.ground.mode] || s.ground.mode)}${alt ? ' (or ' + alt + ')' : ''}</div>
       ${times ? `<div class="flt">${times}</div>` : ''}
@@ -142,14 +160,16 @@ $('#f').onsubmit = async ev => {
   }
   out.innerHTML = steps(['done', 'done', 'on']) +
     `<div class="summary"><span>From <b>${esc(r.origin)}</b></span><span>To <b>${esc(r.destination)}</b></span>
-     <span><b>${r.origin_airports.length}</b> airports within reach</span><span><b>${r.scenarios_ranked}</b> scenarios ranked in <b>${r.seconds}s</b></span>
+     <span><b>${r.origin_airports.length}</b> airports within reach</span><span><b>${r.routings}</b> routings × <b>${r.dates}</b> days = <b>${r.scenarios_ranked}</b> scenarios ranked in <b>${r.seconds}s</b></span>
      <span>live checks left today: <b>${r.budget.left}</b></span></div>` +
-    r.top.map(scenarioCard).join('') + `<div id="best"></div>` +
-    `<ul class="notes"><li>${esc(r.ranking_rule)}</li>${r.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>`;
+    calendarStrip(r) + r.top.map(scenarioCard).join('') + `<div id="best"></div>` +
+    `<ul class="notes"><li>Ranked by ${$('#sort').value === 'value' ? `best value: predicted price + $${r.value_of_time} per hour door to door` : $('#sort').value === 'cost' ? 'lowest predicted price, then shorter trip' : 'non-stop first, then shortest door-to-door time'}, plus a $${r.miss_cost} penalty × the chance the flight doesn't fly that day (rare routes, uncertain seasons); at most 2 dates per routing and one routing per airport pair and day in the top 5.</li>
+     <li>Date effects learned from public fares (searches before June 2026) and tested on July–Sept 2026: the date we predict cheapest in a 14-day window is within 10% of the real cheapest date ${Math.round(r.backtest.model_pick_within_10pct_of_cheapest_date * 100)}% of the time (a random date: ${Math.round(r.backtest.random_pick_within_10pct * 100)}%).</li>
+     ${r.notes.filter(n => !n.startsWith('Prices:')).map(n => `<li>${esc(n)}</li>`).join('')}</ul>`;
   $('#sd0').textContent = `${r.origin_airports.length} airports: ${r.origin_airports.slice(0, 12).join(', ')}${r.origin_airports.length > 12 ? '…' : ''}`;
-  $('#sd1').textContent = `${r.scenarios_ranked} scenarios → top ${r.top.length}`;
+  $('#sd1').textContent = `${r.routings} routings × ${r.dates} days → ${r.scenarios_ranked} scenarios → top ${r.top.length}`;
   if (!r.top.length) { $('#go').disabled = false; return; }
-  $('#sd2').textContent = 'Searching live prices (10–60 s)…';
+  $('#sd2').textContent = `Searching live prices for ${new Set(r.top.map(s => s.date)).size} date(s) (10–90 s)…`;
   try {
     const c = await post('/api/check');
     document.querySelector('.steps .step:nth-child(3)').className = 'step done';
@@ -157,11 +177,11 @@ $('#f').onsubmit = async ev => {
       $('#sd2').textContent = c.message;
       r.top.forEach((s, i) => $('#live' + i).innerHTML = `<h4>Live check</h4><div class="pending">${esc(c.message)}</div>`);
     } else {
-      $('#sd2').textContent = `1 search${c.status === 'cached' ? ' (cached ' + esc(c.searched_at || '') + ')' : ''}: ${c.searched.from.join(',')} → ${c.searched.to.join(',')}, ${c.real_itineraries} real itineraries`;
+      $('#sd2').textContent = `${c.searches.length} search${c.searches.length > 1 ? 'es' : ''} (one per date${c.status === 'cached' ? ', cached' : ''}): ${c.real_itineraries} real itineraries`;
       c.scenarios.forEach((m, i) => $('#live' + i).innerHTML = liveCell(m, r.top[i]));
       if (c.best) {
-        const b = c.best, f = x => `${[x.origin, x.via, x.dest].filter(Boolean).join('→')} ${usd(x.price)}, door-to-door ${hm(x.door_minutes)}`;
-        $('#best').innerHTML = `<div class="callout"><b>Across all ${b.itineraries} real itineraries found:</b><br>
+        const b = c.best, f = x => `${[x.origin, x.via, x.dest].filter(Boolean).join('→')} on ${x.date.slice(5)} ${usd(x.price)}, door-to-door ${hm(x.door_minutes)}`;
+        $('#best').innerHTML = `<div class="callout"><b>Across all ${b.itineraries} real itineraries found on the searched dates:</b><br>
           cheapest: ${esc(f(b.cheapest))} ${b.cheapest.in_our_top5 ? '<span class="ok">✓ one of our 5</span>' : b.cheapest.airports_in_our_top5 ? '<span class="ok">✓ same airports as one of our 5</span>' : '<span class="bad">not in our 5</span>'}<br>
           fastest: ${esc(f(b.fastest))} ${b.fastest.in_our_top5 ? '<span class="ok">✓ one of our 5</span>' : b.fastest.airports_in_our_top5 ? '<span class="ok">✓ same airports as one of our 5</span>' : '<span class="bad">not in our 5</span>'}</div>`;
       }
