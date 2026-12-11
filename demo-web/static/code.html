@@ -19,6 +19,11 @@
   .stats { display: flex; gap: 22px; color: var(--muted); font-size: 14px; margin: -8px 0 14px; flex-wrap: wrap; }
   .stats b { color: var(--text); }
   input.filter { margin-bottom: 8px; }
+  .tree a.lk { color: #59616C; }
+  .tree a.lk::after { content: "locked"; font-size: 9px; letter-spacing: 1px; text-transform: uppercase; margin-left: 8px; padding: 0 5px; border: 1px solid #3A3F47; border-radius: 4px; color: #6B7480; }
+  .lockbox { padding: 40px 28px; color: var(--muted); max-width: 680px; white-space: normal; font: 15px/1.6 var(--body); }
+  .lockbox b { color: var(--text); }
+  .lockbox .big { font-family: var(--head); font-size: 26px; color: var(--text); margin-bottom: 8px; }
   @media (max-width: 900px) { .layout { grid-template-columns: 1fr; height: auto; } .tree { max-height: 40vh; } }
 </style>
 </head>
@@ -30,9 +35,11 @@
   </header>
   <div class="kicker">Source code · read only</div>
   <h2>The whole project, as built</h2>
-  <p class="sub">Engine (<code>src/</code>), tests, data collectors (<code>tools/</code>), the price-model experiments (<code>price-engine/</code>),
-    this demo (<code>demo/</code>), the feature specs and the decision log. Data files and secrets are not included. Start with
-    <a href="#README.md">README.md</a>, <a href="#src/routefinder/search/engine.py">search/engine.py</a> and <a href="#HISTORY.md">HISTORY.md</a> (every commit).</p>
+  <p class="sub">Every part of the project is here. Readable: this demo (<code>demo/</code>), the tests, the feature specs and
+    the engine's models and ranking (<code>src/routefinder/search/</code>). <b>Locked</b>, shown only as folder totals: the price model,
+    data collectors and sources, fares and schedule logic, business documents and decisions. Fairwinds is meant to become a company, and that is its know-how.
+    The commit history lists every commit's date, size and areas.
+    Start with <a href="#README.md">README.md</a>, <a href="#src/routefinder/search/engine.py">search/engine.py</a>, <a href="#HISTORY.md">HISTORY.md</a> (every commit) and <a href="#LOCKED.md">LOCKED.md</a>.</p>
   <div class="stats" id="stats"></div>
   <div class="layout">
     <div class="panel tree"><input class="filter" id="q" placeholder="Filter files…"><div id="tree"></div></div>
@@ -44,21 +51,29 @@
 <script>
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const lang = {py: 'python', md: 'markdown', toml: 'ini', ps1: 'powershell', html: 'xml', js: 'javascript', css: 'css', json: 'json', sql: 'sql'};
-let files = [];
+let files = [], locked = {}, pseudo = {};
 
 function build(list) {
   const root = {};
   list.forEach(f => { let n = root; const parts = f.split('/'); parts.forEach((p, i) => { n = n[p] = n[p] || (i === parts.length - 1 ? f : {}); }); });
   const render = (node, depth) => Object.keys(node).sort((a, b) => (typeof node[a] === 'string') - (typeof node[b] === 'string') || a.localeCompare(b)).map(k =>
-    typeof node[k] === 'string' ? `<a href="#${esc(node[k])}" data-f="${esc(node[k])}">${esc(k)}</a>`
+    typeof node[k] === 'string' ? `<a href="#${esc(node[k])}" data-f="${esc(node[k])}" class="${node[k] in pseudo ? 'lk' : ''}">${esc(k)}</a>`
       : `<details ${depth < 1 || document.getElementById('q').value ? 'open' : ''}><summary>${esc(k)}/</summary>${render(node[k], depth + 1)}</details>`).join('');
   document.getElementById('tree').innerHTML = render(root, 0);
 }
 
 async function show(f) {
-  if (!f || !files.includes(f)) return;
+  if (!f || !(files.includes(f) || f in pseudo)) return;
   document.querySelectorAll('.tree a').forEach(a => a.classList.toggle('sel', a.dataset.f === f));
   document.getElementById('path').textContent = f;
+  if (f in pseudo) {
+    const g = locked[pseudo[f]], el = document.getElementById('src');
+    el.className = 'nohighlight'; el.removeAttribute('data-highlighted');
+    el.innerHTML = `<div class="lockbox"><div class="big">Locked</div><b>${esc(pseudo[f])}/</b>: ${g.files} file${g.files > 1 ? 's' : ''}, ${g.lines.toLocaleString('en-US')} lines${g.python_files ? ` (${g.python_files} Python)` : ''}.<br><br>
+      This folder is part of Fairwinds' know-how (price model, data sources and collectors, fares and schedules, or business decisions), so neither its
+      contents nor its file names are shared. It counts in the totals above; see <a href="#LOCKED.md">LOCKED.md</a>.</div>`;
+    return;
+  }
   const r = await fetch('/code/raw?path=' + encodeURIComponent(f));
   if (r.status === 401) { location.href = '/login'; return; }
   const text = await r.text();
@@ -72,14 +87,17 @@ async function show(f) {
 }
 
 fetch('/code/files').then(r => r.status === 401 ? (location.href = '/login') : r.json()).then(j => {
-  files = j.files; build(files);
+  files = j.files; locked = j.locked || {};
+  pseudo = Object.fromEntries(Object.entries(locked).map(([k, g]) => [`${k}/(${g.files} locked file${g.files > 1 ? 's' : ''})`, k]));
+  build([...files, ...Object.keys(pseudo)]);
   const s = j.stats;
   document.getElementById('stats').innerHTML = `<span><b>${s.files}</b> files</span><span><b>${s.python_files}</b> Python files</span>
-    <span><b>${s.python_lines.toLocaleString('en-US')}</b> lines of Python</span><span><b>${s.test_files}</b> test files</span>`;
+    <span><b>${s.python_lines.toLocaleString('en-US')}</b> lines of Python</span><span><b>${s.test_files}</b> test files</span>
+    <span><b>${s.locked_files}</b> files locked (${s.locked_lines.toLocaleString('en-US')} lines)</span>`;
   show(decodeURIComponent(location.hash.slice(1)) || 'README.md');
 });
 window.onhashchange = () => show(decodeURIComponent(location.hash.slice(1)));
-document.getElementById('q').oninput = e => { const q = e.target.value.toLowerCase(); build(files.filter(f => f.toLowerCase().includes(q))); };
+document.getElementById('q').oninput = e => { const q = e.target.value.toLowerCase(); build([...files, ...Object.keys(pseudo)].filter(f => f.toLowerCase().includes(q))); };
 </script>
 </body>
 </html>

@@ -35,6 +35,8 @@ from pydantic import BaseModel, Field  # noqa: E402
 
 from demo import date_factors, live  # noqa: E402
 from demo import plan as trip_plan  # noqa: E402
+from demo.lock import MANIFEST, is_open  # noqa: E402
+from demo.lock import group as lock_group  # noqa: E402
 from routefinder.geo.places import lookup_place  # noqa: E402
 from routefinder.geo.regions import resolve_destination  # noqa: E402
 from routefinder.models import Option, Query  # noqa: E402
@@ -586,22 +588,44 @@ CODE_EXT = {".py", ".md", ".toml", ".ps1", ".sql", ".html", ".css", ".js", ".txt
 SKIP_PARTS = {"__pycache__", ".venv", "data", "node_modules", ".pytest_cache", ".ruff_cache"}
 
 
-def _code_files() -> list[str]:
-    out = []
-    for r in CODE_ROOTS:
+def _code_files() -> tuple[list[str], dict[str, dict]]:
+    """(readable files, {locked folder: totals}). Locked = not allowed by demo/lock.py: counted, never served.
+    The deployed source export holds no locked contents at all (package.py removes them; _locked.json counts them)."""
+    out, locked = [], {}
+    manifest = SOURCE / MANIFEST
+    if manifest.is_file():
+        locked.update(json.loads(manifest.read_text(encoding="utf-8")))
+    for r in CODE_ROOTS + ["LOCKED.md"]:
         p = SOURCE / r
-        if p.is_file():
-            out.append(r)
-        elif p.is_dir():
-            for f in sorted(p.rglob("*")):
-                rel = f.relative_to(SOURCE)
-                if f.is_file() and f.suffix in CODE_EXT and not SKIP_PARTS & set(rel.parts) \
-                        and "partner" not in f.name.lower() and f.stat().st_size < 400_000:
-                    out.append(rel.as_posix())
-    return out
+        cands = [p] if p.is_file() else sorted(f for f in p.rglob("*") if f.is_file()) if p.is_dir() else []
+        for f in cands:
+            rel = f.relative_to(SOURCE).as_posix()
+            if f.suffix not in CODE_EXT or SKIP_PARTS & set(rel.split("/")) or "partner" in f.name.lower() \
+                    or f.stat().st_size >= 400_000:
+                continue
+            if is_open(rel):
+                out.append(rel)
+                continue
+            n = sum(1 for _ in f.open(encoding="utf-8", errors="replace"))    # full checkout (local runs)
+            g = locked.setdefault(lock_group(rel), {"files": 0, "lines": 0, "python_files": 0, "python_lines": 0,
+                                               "test_files": 0})
+            g["files"] += 1
+            g["lines"] += n
+            if rel.endswith(".py"):
+                g["python_files"] += 1
+                g["python_lines"] += n
+                g["test_files"] += "/tests/" in f"/{rel}"
+    return out, locked
 
 
-_files_cache: list[str] | None = None
+_files_cache: tuple[list[str], dict[str, dict]] | None = None
+
+
+def _files() -> tuple[list[str], dict[str, dict]]:
+    global _files_cache
+    if _files_cache is None:
+        _files_cache = _code_files()
+    return _files_cache
 
 
 @app.get("/code")
@@ -611,23 +635,26 @@ def code_page():
 
 @app.get("/code/files")
 def code_files():
-    global _files_cache
-    if _files_cache is None:
-        _files_cache = _code_files()
-    stats = {"files": len(_files_cache), "python_files": 0, "python_lines": 0, "test_files": 0}
-    for f in _files_cache:
+    files, locked = _files()
+    stats = {"files": len(files), "python_files": 0, "python_lines": 0, "test_files": 0,
+             "locked_files": sum(g["files"] for g in locked.values()),
+             "locked_lines": sum(g["lines"] for g in locked.values())}
+    for f in files:
         if f.endswith(".py"):
             stats["python_files"] += 1
             stats["python_lines"] += sum(1 for _ in (SOURCE / f).open(encoding="utf-8", errors="replace"))
             stats["test_files"] += f.startswith(("tests/", "price-engine/tests/"))
-    return {"files": _files_cache, "stats": stats}
+    for g in locked.values():
+        stats["files"] += g["files"]
+        stats["python_files"] += g["python_files"]
+        stats["python_lines"] += g["python_lines"]
+        stats["test_files"] += g["test_files"]
+    return {"files": files, "locked": locked, "stats": stats}
 
 
 @app.get("/code/raw")
 def code_raw(path: str):
-    global _files_cache
-    if _files_cache is None:
-        _files_cache = _code_files()
-    if path not in _files_cache:
+    files, _ = _files()
+    if not is_open(path) or path not in files:
         raise HTTPException(404)
     return PlainTextResponse((SOURCE / path).read_text(encoding="utf-8", errors="replace"))

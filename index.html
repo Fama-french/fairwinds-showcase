@@ -65,8 +65,8 @@ footer { max-width: 1060px; margin: 0 auto; padding: 24px; color: var(--muted); 
 <td><a href="https://fairwinds-demo-f654ef.northcentralus.cloudapp.azure.com">fairwinds-demo-f654ef.northcentralus.cloudapp.azure.com</a>: password-protected (course reviewers: the password is in the debrief)</td>
 </tr>
 <tr>
-<td><strong>Full source code</strong></td>
-<td>browsable on the demo site (<strong>Source code</strong> tab, same password), and as a zip in the course submission. The engine is not public; see <a href="#5-code-and-reproducibility">Code and reproducibility</a></td>
+<td><strong>Source code</strong></td>
+<td>on the demo site (<strong>Source code</strong> tab, same password) and as a zip in the course submission: the demo, tests, specs and the engine's ranking are readable; the rest of the engine is locked. See <a href="#5-code-and-reproducibility">Code and reproducibility</a></td>
 </tr>
 <tr>
 <td><strong>Slides</strong></td>
@@ -274,12 +274,13 @@ footer { max-width: 1060px; margin: 0 auto; padding: 24px; color: var(--muted); 
 <p><strong>Next.</strong> Store every live check and feed it back into the price model (fresh prices are the ceiling); round trips and trip lengths (the full 876-scenario case); swap the date multipliers for the neural price model where a recent price exists; a "how sure" label on every shown price; Stage 3, booking links.</p>
 <hr />
 <h2 id="5-code-and-reproducibility"><span class="gate">05</span>Code and reproducibility</h2>
-<p><strong>Why the engine isn't in this public repo.</strong> Fairwinds is meant to become a company, so the engine's source and its built data stay private. Course reviewers can read <strong>all of it</strong> two ways, without a GitHub account:</p>
-<ol>
-<li><strong>Source code tab on the live demo</strong> (same password): every file, read-only, with syntax highlighting. It covers the engine, tests, collectors, the price-model experiments, this demo, the feature specs, the decision log, and <code>HISTORY.md</code> (all 93 commits on every branch).</li>
-<li><strong><code>fairwinds-routefinder-source.zip</code></strong> in the course submission: the same files.</li>
-</ol>
-<figure><img src="figures/screens/code-browser.png" alt="The read-only code browser on the demo site." loading="lazy"><figcaption>The read-only code browser on the demo site.</figcaption></figure>
+<p><strong>Why the engine isn't in this public repo.</strong> Fairwinds is meant to become a company, so the engine's source and its built data stay private. Course reviewers see the whole project two ways, without a GitHub account: the <strong>Source code tab on the live demo</strong> (same password, read-only) and <strong><code>fairwinds-routefinder-source.zip</code></strong> in the course submission (the same files).</p>
+<ul>
+<li><strong>Readable:</strong> this demo (<code>demo/</code>), the 21 test files, the feature specs, the engine's data models and its ranking (<code>src/routefinder/search/</code>: candidate routes, connections, timed itineraries, the ranking rule).</li>
+<li><strong>Locked, shown only as folder totals</strong> (202 files, about 19,000 lines): the price model, the data collectors and sources, the fares and schedule logic, and the business documents and decisions. That is the company's know-how; <code>LOCKED.md</code> lists each locked folder with its size.</li>
+<li><strong>History:</strong> <code>HISTORY.md</code> lists all 100 commits on every branch with date, size and the areas touched.</li>
+</ul>
+<figure><img src="figures/screens/code-browser.png" alt="The code browser on the demo site: readable files, and locked folders shown as totals." loading="lazy"><figcaption>The code browser on the demo site: readable files, and locked folders shown as totals.</figcaption></figure>
 <p><strong>What is in this public repo:</strong></p>
 <table>
 <thead>

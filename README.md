@@ -7,7 +7,7 @@
 | | |
 |---|---|
 | **Live demo** | [fairwinds-demo-f654ef.northcentralus.cloudapp.azure.com](https://fairwinds-demo-f654ef.northcentralus.cloudapp.azure.com): password-protected (course reviewers: the password is in the debrief) |
-| **Full source code** | browsable on the demo site (**Source code** tab, same password), and as a zip in the course submission. The engine is not public; see [Code and reproducibility](#5-code-and-reproducibility) |
+| **Source code** | on the demo site (**Source code** tab, same password) and as a zip in the course submission: the demo, tests, specs and the engine's ranking are readable; the rest of the engine is locked. See [Code and reproducibility](#5-code-and-reproducibility) |
 | **Slides** | [fama-french.github.io/fairwinds-presentation](https://fama-french.github.io/fairwinds-presentation/) |
 | **Talk (video)** | [loom.com/share/f0e4916010174f6f8ec72d7cdd3f4b51](https://www.loom.com/share/f0e4916010174f6f8ec72d7cdd3f4b51) |
 
@@ -174,12 +174,13 @@ These runs are illustrations, not a benchmark. The scored benchmarks are the 36-
 
 ## 5. Code and reproducibility
 
-**Why the engine isn't in this public repo.** Fairwinds is meant to become a company, so the engine's source and its built data stay private. Course reviewers can read **all of it** two ways, without a GitHub account:
+**Why the engine isn't in this public repo.** Fairwinds is meant to become a company, so the engine's source and its built data stay private. Course reviewers see the whole project two ways, without a GitHub account: the **Source code tab on the live demo** (same password, read-only) and **`fairwinds-routefinder-source.zip`** in the course submission (the same files).
 
-1. **Source code tab on the live demo** (same password): every file, read-only, with syntax highlighting. It covers the engine, tests, collectors, the price-model experiments, this demo, the feature specs, the decision log, and `HISTORY.md` (all 93 commits on every branch).
-2. **`fairwinds-routefinder-source.zip`** in the course submission: the same files.
+- **Readable:** this demo (`demo/`), the 21 test files, the feature specs, the engine's data models and its ranking (`src/routefinder/search/`: candidate routes, connections, timed itineraries, the ranking rule).
+- **Locked, shown only as folder totals** (202 files, about 19,000 lines): the price model, the data collectors and sources, the fares and schedule logic, and the business documents and decisions. That is the company's know-how; `LOCKED.md` lists each locked folder with its size.
+- **History:** `HISTORY.md` lists all 100 commits on every branch with date, size and the areas touched.
 
-![The read-only code browser on the demo site.](figures/screens/code-browser.png)
+![The code browser on the demo site: readable files, and locked folders shown as totals.](figures/screens/code-browser.png)
 
 **What is in this public repo:**
 
