@@ -1,14 +1,15 @@
 """Fairwinds Routefinder demo: a password-protected web front end for the engine.
 
     GET  /                  the search page (after login)
-    POST /api/rank          engine: every (routing x date) door-to-door scenario in a date window, ranked; top 5
+    POST /api/plan          free text -> structured trip plan (LLM fills a schema; code checks every place/date)
+    POST /api/rank          engine: every (starting place x routing x day) door-to-door scenario, ranked; top 5
     POST /api/check         live check of those 5 (one SerpApi search per date), matched back to each
     GET  /code              read-only browser of the project's source code
     GET  /health            liveness probe (no login)
 
 Run locally:  uv run --group demo uvicorn demo.app:app --reload   (from the repo root)
 Settings (environment): DEMO_PASSWORD, DEMO_SECRET, DEMO_STATE_DIR, DEMO_SOURCE_DIR,
-DEMO_DAILY_CAP, DEMO_TOTAL_CAP, SERPAPI_API_KEY (or the repo's .env).
+DEMO_DAILY_CAP, DEMO_TOTAL_CAP, DEMO_LLM_DAILY_CAP, SERPAPI_API_KEY, OPENROUTER_API_KEY (or the repo's .env).
 """
 
 from __future__ import annotations
@@ -33,6 +34,9 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from pydantic import BaseModel, Field  # noqa: E402
 
 from demo import date_factors, live  # noqa: E402
+from demo import plan as trip_plan  # noqa: E402
+from routefinder.geo.places import lookup_place  # noqa: E402
+from routefinder.geo.regions import resolve_destination  # noqa: E402
 from routefinder.models import Option, Query  # noqa: E402
 from routefinder.search import engine  # noqa: E402
 from routefinder.settings import settings  # noqa: E402
@@ -129,16 +133,123 @@ def static(name: str):
     return FileResponse(path)
 
 
-# ---------- search ----------
+# ---------- trip plan: free text -> structured plan, every place and date checked by code ----------
 
-class SearchIn(BaseModel):
-    origin: str = Field(min_length=2, max_length=120)
-    destination: str = Field(min_length=2, max_length=80)
-    day_from: date
-    day_to: date
-    max_drive_hours: float = Field(2.5, ge=0.5, le=4.0)
-    sort: str = Field("value", pattern="^(value|cost|time)$")
+LLM_BUDGET = live.Budget(STATE / "llm_budget.json", int(os.environ.get("DEMO_LLM_DAILY_CAP", "300")),
+                         int(os.environ.get("DEMO_LLM_TOTAL_CAP", "3000")))
+MAX_DAYS = 21          # departure options (place x day) in one search
+LLM_MODEL = os.environ.get("DEMO_LLM_MODEL", "google/gemini-3.5-flash")
+MAX_ORIGINS = 4
+MAX_DESTS = 3
 
+
+class TextIn(BaseModel):
+    text: str = Field(min_length=3, max_length=3000)
+
+
+class Departure(BaseModel):
+    origin: str = Field(min_length=2, max_length=160)
+    dates: list[date] = Field(min_length=1, max_length=31)
+    why: str = Field("", max_length=200)
+
+
+class Plan(BaseModel):
+    departures: list[Departure] = Field(min_length=1, max_length=MAX_ORIGINS)
+    destinations: list[str] = Field(min_length=1, max_length=MAX_DESTS)
+    max_ground_hours: float = Field(2.5, ge=0.5, le=4.0)
+    priority: str = Field("value", pattern="^(value|cost|time)$")
+
+
+def _check_plan(raw: dict) -> dict:
+    """Validate the model's plan with plain code: real dates in range, places found, sizes capped.
+    Anything that fails becomes a question for the traveler (with choices when the place is ambiguous)."""
+    questions: list[dict] = [{"q": q, "choices": []} for q in raw.get("questions") or []]
+    lo, hi = date.today() + timedelta(days=1), date.today() + timedelta(days=330)
+    merged: dict[str, dict] = {}
+    for d in raw.get("departures") or []:
+        origin = (d.get("origin") or "").strip()
+        if not origin:
+            continue
+        days = set()
+        for x in d.get("dates") or []:
+            try:
+                day = date.fromisoformat(x)
+            except (TypeError, ValueError):
+                continue
+            if lo <= day <= hi:
+                days.add(day)
+        m = merged.setdefault(origin.lower(), {"origin": origin, "dates": set(), "why": []})
+        m["dates"] |= days
+        if d.get("why"):
+            m["why"].append(d["why"])
+    deps = [m for m in merged.values() if m["dates"]]
+    if merged and not deps and not raw.get("questions"):
+        questions.append({"q": "Which days could you leave? (between tomorrow and about 11 months from now)",
+                          "choices": []})
+    if len(deps) > MAX_ORIGINS:
+        questions.append({"q": f"That's {len(deps)} starting places; which {MAX_ORIGINS} matter most?",
+                          "choices": []})
+    total = sum(len(m["dates"]) for m in deps)
+    if total > MAX_DAYS:
+        questions.append({"q": f"That's {total} possible departure days; could you narrow it to {MAX_DAYS} "
+                               f"or fewer (e.g. specific weekends)?", "choices": []})
+    places = []
+    cur = _con.cursor()
+    for m in deps[:MAX_ORIGINS]:
+        with _con_lock:
+            found = lookup_place(cur, m["origin"])
+        if found.place:
+            places.append({"text": m["origin"], "name": found.place.name, "lat": found.place.lat,
+                           "lon": found.place.lon, "dates": sorted(x.isoformat() for x in m["dates"]),
+                           "why": "; ".join(dict.fromkeys(m["why"]))})
+        elif found.choices:
+            questions.append({"q": f"Which \"{m['origin']}\" do you leave from?", "choices": found.choices[:6]})
+        else:
+            questions.append({"q": f"We couldn't find \"{m['origin']}\". Could you give a street address with "
+                                   f"town and state, or a ZIP code?", "choices": []})
+    dests = []
+    for text in [t.strip() for t in raw.get("destinations") or [] if t.strip()][:MAX_DESTS]:
+        with _con_lock:
+            r = resolve_destination(cur, text)
+        if r.ambiguous:
+            questions.append({"q": f"Which \"{text}\" are you going to?", "choices": r.choices[:6]})
+        elif not r.found:
+            questions.append({"q": f"We couldn't find an airport for \"{text}\". Where exactly are you going?",
+                              "choices": []})
+        else:
+            coords = _airport_coords(set(r.airports))
+            pts = [coords[a] for a in r.airports if a in coords]
+            dests.append({"text": text, "label": r.label, "airports": r.airports,
+                          "lat": sum(p[0] for p in pts) / len(pts) if pts else None,
+                          "lon": sum(p[1] for p in pts) / len(pts) if pts else None})
+    asked = bool(raw.get("questions"))       # the reader already asked: don't repeat it in other words
+    if not deps and not asked:
+        questions.append({"q": "Where will you leave from, and on which days?", "choices": []})
+    if not raw.get("destinations") and not asked:
+        questions.append({"q": "Where are you going?", "choices": []})
+    hours = raw.get("max_ground_hours")
+    hours = min(4.0, max(0.5, float(hours))) if isinstance(hours, (int, float)) else 2.5
+    plan = {"departures": [{"origin": p["text"], "dates": p["dates"], "why": p["why"]} for p in places],
+            "destinations": [d["text"] for d in dests], "max_ground_hours": hours,
+            "priority": raw.get("priority") if raw.get("priority") in ("value", "cost", "time") else "value"}
+    ready = not questions and bool(places) and bool(dests)
+    return {"plan": plan, "places": places, "dests": dests, "questions": questions, "ready": ready,
+            "summary": raw.get("summary", ""), "assumptions": raw.get("assumptions") or [],
+            "days": sum(len(p["dates"]) for p in places)}
+
+
+@app.post("/api/plan")
+def make_plan(t: TextIn):
+    if not LLM_BUDGET.take():
+        raise HTTPException(429, "The demo's trip-reader budget is used up for today.")
+    try:
+        raw = trip_plan.parse(t.text, settings.openrouter_api_key, LLM_MODEL)
+    except trip_plan.PlanError as e:
+        raise HTTPException(503, str(e)) from None
+    return _check_plan(raw)
+
+
+# ---------- scenarios: every (starting place x routing x day), ranked ----------
 
 def _airport_coords(codes: set[str]) -> dict[str, tuple[float, float, str]]:
     if not codes:
@@ -203,11 +314,11 @@ def _scenario(o: Option, coords) -> dict:
 
 
 DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-MAX_WINDOW = 21
 VALUE_OF_TIME = 30.0          # $ per door-to-door hour, for "best value"
 PER_ROUTING = 2               # at most this many dates of the same routing in the top 5
 MISS_COST = 150.0             # $ cost of planning a trip on a day the flight turns out not to fly
 FACTORS = json.loads((HERE / "date_factors.json").read_text(encoding="utf-8"))
+HIDDEN = ("fare", "value", "expected_cost")   # predicted prices rank trips but are never shown (see below)
 
 
 def _operating_days(o: Option) -> set[int] | None:
@@ -264,106 +375,144 @@ def _date_factor(dep: date) -> tuple[float, list[str]]:
     f_h = FACTORS["holiday"][str(hol)] if hol is not None else 1.0
     why = []
     if abs(f_w - 1) >= 0.05:
-        why.append(f"{DOW[dep.weekday()]} {'+' if f_w > 1 else '−'}{abs(round(100 * (f_w - 1)))}%")
+        why.append(f"{DOW[dep.weekday()]}s usually {'pricier' if f_w > 1 else 'cheaper'}")
     if abs(f_d - 1) >= 0.05:
-        why.append(f"{dba} days ahead {'+' if f_d > 1 else '−'}{abs(round(100 * (f_d - 1)))}%")
+        why.append(f"{dba} days ahead: usually {'pricier' if f_d > 1 else 'cheaper'}")
     if hol is not None and abs(f_h - 1) >= 0.05:
-        why.append(f"holiday {'+' if f_h > 1 else '−'}{abs(round(100 * (f_h - 1)))}%")
+        why.append(f"holiday period: usually {'pricier' if f_h > 1 else 'cheaper'}")
     return f_w * f_d * f_h, why
 
 
-def _window(q: SearchIn) -> list[date]:
+_runs: dict[str, dict] = {}
+
+
+def _run(p: Plan) -> dict:
+    """One engine search per (starting place, destination) for the months involved, then every
+    (place, routing, day) scenario priced (internally) and ranked. Cached per plan."""
+    key = p.model_dump_json()
+    if key in _runs:
+        return _runs[key]
+    t0 = time.perf_counter()
     lo, hi = date.today() + timedelta(days=1), date.today() + timedelta(days=330)
-    if q.day_to < q.day_from:
-        raise HTTPException(400, "The latest date is before the earliest date.")
-    if q.day_from < lo or q.day_to > hi:
-        raise HTTPException(400, "Pick dates between tomorrow and about 11 months from now.")
-    if (q.day_to - q.day_from).days >= MAX_WINDOW:
-        raise HTTPException(400, f"Keep the window to {MAX_WINDOW} days or fewer.")
-    return [q.day_from + timedelta(days=i) for i in range((q.day_to - q.day_from).days + 1)]
-
-
-def _run(q: SearchIn) -> dict:
-    """Engine search for the window's month(s), then every (routing, date) scenario priced and ranked."""
-    days = _window(q)
-    months = sorted({d.month for d in days})
-    query = Query(origin=q.origin, destination=q.destination, max_drive_hours=q.max_drive_hours,
-                  months=months, sort="time", limit=1000)
-    with _con_lock:
-        try:
-            res = engine.search(_con.cursor(), query)
-        except engine.SearchError as e:
-            raise HTTPException(422, {"message": e.message, "choices": e.choices}) from None
-    options = [o for o in res.options if o.fare and o.fare.likely]
-    codes = {leg.origin for o in options for leg in o.flights} | {leg.dest for o in options for leg in o.flights}
-    coords = _airport_coords(codes)
-    factors = {d: _date_factor(d) for d in days}
-    scenarios = []
-    for o in options:
-        base = _scenario(o, coords)
-        flies = _operating_days(o)
-        p_fly = _p_flies(o, flies)
-        for d in days:
-            if flies is not None and d.weekday() not in flies:
-                continue
-            f, why = factors[d]
-            fare = base["fare"]
-            s = {**base, "date": d.isoformat(), "date_label": f"{DOW[d.weekday()]} {d.day} {d.strftime('%b')}",
-                 "days_known": flies is not None, "p_flies": p_fly, "price_why": why,
-                 "fare": {"likely": round(fare["likely"] * f), "low": round(fare["low"] * f),
-                          "high": round(fare["high"] * f), "basis": fare["basis"], "typical": fare["likely"],
-                          "factor": round(f, 3)}}
-            risk = (1 - p_fly) * MISS_COST
-            s["value"] = round(s["fare"]["likely"] + VALUE_OF_TIME * s["door_minutes"] / 60 + risk)
-            s["expected_cost"] = round(s["fare"]["likely"] + risk)
-            scenarios.append(s)
-    key = {"value": lambda s: (s["value"], s["door_minutes"]),
-           "cost": lambda s: (s["expected_cost"], s["door_minutes"]),
-           "time": lambda s: (s["p_flies"] < 0.6, 0 if s["nonstop"] else 1, s["door_minutes"],
-                              s["fare"]["likely"])}[q.sort]
-    scenarios.sort(key=key)
-    top, per, pair_day = [], {}, set()
+    deps = []
+    for d in p.departures:
+        days = sorted({x for x in d.dates if lo <= x <= hi})
+        if days:
+            deps.append((d, days))
+    if not deps:
+        raise HTTPException(400, "No departure day between tomorrow and about 11 months from now.")
+    if sum(len(days) for _, days in deps) > MAX_DAYS:
+        raise HTTPException(400, f"Keep it to {MAX_DAYS} departure days or fewer in total.")
+    scenarios, origins, dests, access, routings = [], [], {}, {}, {}
+    factors: dict[date, tuple[float, list[str]]] = {}
+    codes: set[str] = set()
+    for oi, (dep, days) in enumerate(deps):
+        place = None
+        for text in p.destinations:
+            query = Query(origin=dep.origin, destination=text, max_drive_hours=p.max_ground_hours,
+                          months=sorted({d.month for d in days}), sort="time", limit=1000)
+            with _con_lock:
+                try:
+                    res = engine.search(_con.cursor(), query)
+                except engine.SearchError as e:
+                    raise HTTPException(422, {"message": e.message, "choices": e.choices}) from None
+            place = res.origin_place
+            di = dests.setdefault(text, {"idx": len(dests), "text": text, "label": res.destination_label,
+                                         "airports": res.destination_airports})["idx"]
+            options = [o for o in res.options if o.fare and o.fare.likely]
+            for o in options:
+                codes |= {leg.origin for leg in o.flights} | {leg.dest for leg in o.flights}
+            coords = _airport_coords(codes)
+            for o in options:
+                base = _scenario(o, coords)
+                a = (oi, base["origin"])
+                if a not in access or base["ground"]["minutes"] < access[a]["minutes"]:
+                    access[a] = {"o": oi, "code": base["origin"], "minutes": base["ground"]["minutes"],
+                                 "mode": base["ground"]["mode"]}
+                rk = (base["origin"], base["via"], base["dest"])
+                routings.setdefault(rk, {"from": rk[0], "via": rk[1], "to": rk[2], "scenarios": 0})
+                flies = _operating_days(o)
+                p_fly = _p_flies(o, flies)
+                for d in days:
+                    if flies is not None and d.weekday() not in flies:
+                        continue
+                    if d not in factors:
+                        factors[d] = _date_factor(d)
+                    f, why = factors[d]
+                    fare = base["fare"]
+                    s = {**base, "o_idx": oi, "d_idx": di, "from": place.name, "date": d.isoformat(),
+                         "date_label": f"{DOW[d.weekday()]} {d.day} {d.strftime('%b')}", "why_day": dep.why,
+                         "days_known": flies is not None, "p_flies": p_fly, "price_why": why,
+                         "fare": {"likely": round(fare["likely"] * f), "low": round(fare["low"] * f),
+                                  "high": round(fare["high"] * f), "basis": fare["basis"], "factor": round(f, 3)}}
+                    risk = (1 - p_fly) * MISS_COST
+                    s["value"] = round(s["fare"]["likely"] + VALUE_OF_TIME * s["door_minutes"] / 60 + risk)
+                    s["expected_cost"] = round(s["fare"]["likely"] + risk)
+                    routings[rk]["scenarios"] += 1
+                    scenarios.append(s)
+        origins.append({"idx": oi, "text": dep.origin, "name": place.name if place else dep.origin,
+                        "lat": place.lat if place else None, "lon": place.lon if place else None,
+                        "dates": [d.isoformat() for d in days], "why": dep.why})
+    sort_key = {"value": lambda s: (s["value"], s["door_minutes"]),
+                "cost": lambda s: (s["expected_cost"], s["door_minutes"]),
+                "time": lambda s: (s["p_flies"] < 0.6, 0 if s["nonstop"] else 1, s["door_minutes"],
+                                   s["fare"]["likely"])}[p.priority]
+    scenarios.sort(key=sort_key)
+    # spread the top 5 over the traveler's options: with several (place, day) options, at most
+    # ceil(5 / options) per option (min 2), so 5 near-copies of one day don't crowd out the rest
+    slots = max(PER_ROUTING, math.ceil(TOP / max(1, len({(s["o_idx"], s["date"]) for s in scenarios}))))
+    top, per, pair_day, per_opt = [], {}, set(), {}
     for s in scenarios:
         r = (s["origin"], s["via"], s["dest"])
         pd = (s["origin"], s["dest"], s["date"])     # fares are per airport pair: one routing per pair and day
-        if per.get(r, 0) >= PER_ROUTING or pd in pair_day:
+        od = (s["o_idx"], s["date"])
+        if per.get(r, 0) >= PER_ROUTING or pd in pair_day or per_opt.get(od, 0) >= slots:
             continue
         pair_day.add(pd)
         per[r] = per.get(r, 0) + 1
+        per_opt[od] = per_opt.get(od, 0) + 1
         top.append(s)
         if len(top) == TOP:
             break
     for i, s in enumerate(top, 1):
         s["rank"] = i
-    calendar = []
-    for d in days:
-        here = [s for s in scenarios if s["date"] == d.isoformat()]
-        calendar.append({"date": d.isoformat(), "label": f"{DOW[d.weekday()]} {d.day}",
-                         "cheapest": min((s["fare"]["likely"] for s in here), default=None),
-                         "scenarios": len(here), "in_top": sum(1 for s in top if s["date"] == d.isoformat())})
-    return {"res": res, "top": top, "scenarios": len(scenarios), "routings": len(options), "days": days,
-            "calendar": calendar}
+    coords = _airport_coords(codes)
+    for dd in dests.values():      # map pin: middle of the destination's airports that have routes
+        pts = [coords[a] for a in dd["airports"] if a in coords] or \
+              [v for k, v in _airport_coords(set(dd["airports"])).items()]
+        dd["lat"] = sum(x[0] for x in pts) / len(pts) if pts else None
+        dd["lon"] = sum(x[1] for x in pts) / len(pts) if pts else None
+    out = {"top": top, "scenarios": len(scenarios), "routings": list(routings.values()), "origins": origins,
+           "destinations": list(dests.values()), "access": list(access.values()),
+           "airports": {k: {"lat": v[0], "lon": v[1], "city": v[2]} for k, v in coords.items()},
+           "days": sorted({s["date"] for s in scenarios}),
+           "engine_searches": len(deps) * len(p.destinations), "seconds": round(time.perf_counter() - t0, 2)}
+    if len(_runs) > 64:
+        _runs.clear()
+    _runs[key] = out
+    return out
+
+
+def _public(s: dict) -> dict:
+    return {k: v for k, v in s.items() if k not in HIDDEN}
 
 
 @app.post("/api/rank")
-def rank(q: SearchIn):
-    t0 = time.perf_counter()
-    r = _run(q)
-    res = r["res"]
+def rank(p: Plan):
+    r = _run(p)
     return {
-        "origin": res.origin_place.name, "destination": res.destination_label,
-        "destination_airports": res.destination_airports,
-        "origin_airports": sorted({o.flights[0].origin for o in res.options}),
-        "routings": r["routings"], "dates": len(r["days"]), "scenarios_ranked": r["scenarios"], "top": r["top"],
-        "calendar": r["calendar"], "value_of_time": VALUE_OF_TIME, "miss_cost": MISS_COST,
-        "backtest": FACTORS["backtest"], "notes": res.warnings,
-        "seconds": round(time.perf_counter() - t0, 2), "budget": BUDGET.status(),
+        "origins": r["origins"], "destinations": r["destinations"], "airports": r["airports"],
+        "access": r["access"], "routings": r["routings"], "days": r["days"],
+        "scenarios_ranked": r["scenarios"], "engine_searches": r["engine_searches"],
+        "top": [_public(s) for s in r["top"]],
+        "value_of_time": VALUE_OF_TIME, "miss_cost": MISS_COST, "backtest": FACTORS["backtest"],
+        "seconds": r["seconds"], "budget": BUDGET.status(),
     }
 
 
 @app.post("/api/check")
-def check(q: SearchIn):
-    r = _run(q)
+def check(p: Plan):
+    r = _run(p)
     top = r["top"]
     if not top:
         return {"status": "none", "scenarios": []}
@@ -386,7 +535,9 @@ def check(q: SearchIn):
     matched = []
     for s in top:
         if s["date"] in real_by_date and real_by_date[s["date"]]:
-            matched.append(live.match(s, real_by_date[s["date"]]))
+            m = live.match(s, real_by_date[s["date"]])
+            m.pop("vs_prediction", None)
+            matched.append(m)
         else:
             st = next(x["status"] for x in searches if x["date"] == s["date"])
             matched.append({"found": False, "how": "live check budget used up" if st == "budget" else

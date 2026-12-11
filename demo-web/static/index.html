@@ -4,6 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fairwinds Routefinder · demo</title>
 <link rel="stylesheet" href="/static/style.css">
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
 </head>
 <body>
 <div class="wrap">
@@ -13,41 +15,38 @@
   </header>
 
   <div class="kicker">Predict first, check last</div>
-  <h1>Flexible on <span class="neon">place</span> and <span class="neon">time</span>.</h1>
-  <p class="sub">Start from your door (a street address, ZIP or town), say where you're going and <b>which days could work</b>.
-    The engine predicts every door-to-door scenario (every airport you can reach × every route × every date in your window)
-    from public data, ranks them, then checks <b>only the top 5</b> against live flight prices.</p>
+  <h1>Tell us about your trip. <span class="neon">However it comes out.</span></h1>
+  <p class="sub">Where you could leave from (a different door on different days is fine), where you're going, which days could work.
+    An AI reads it back to you and asks only what's missing. Then plain code predicts <b>every</b> door-to-door scenario,
+    ranks them, and checks <b>only the best 5</b> against live flight prices.</p>
 
-  <form class="search panel" id="f">
-    <div><label for="origin">From (your door)</label><input id="origin" required placeholder="e.g. 165 Whitney Ave, New Haven, CT" value="165 Whitney Ave, New Haven, CT"></div>
-    <div><label for="destination">To</label><input id="destination" required placeholder="City, airport code or state" value="Chicago"></div>
-    <div><label for="day_from">Earliest day</label><input id="day_from" type="date" required></div>
-    <div><label for="day_to">Latest day</label><input id="day_to" type="date" required></div>
-    <div><label for="drive">Max to airport</label>
-      <select id="drive"><option value="1">1 h</option><option value="1.5">1 h 30</option><option value="2">2 h</option><option value="2.5" selected>2 h 30</option><option value="3">3 h</option><option value="4">4 h</option></select></div>
-    <div><label for="sort">Rank by</label>
-      <select id="sort"><option value="value">Best value</option><option value="cost">Cheapest</option><option value="time">Fastest</option></select></div>
-    <button id="go" type="submit">Find trips</button>
-  </form>
-  <div class="examples">Try:
-    <a data-o="165 Whitney Ave, New Haven, CT" data-d="Chicago">Yale → Chicago</a>
-    <a data-o="Boulder, CO" data-d="San Francisco">Boulder → San Francisco</a>
-    <a data-o="Princeton, NJ" data-d="Miami">Princeton → Miami</a>
-    <a data-o="Bozeman, MT" data-d="Savannah">Bozeman → Savannah</a>
-    <a data-o="Burlington, VT" data-d="Puerto Rico">Burlington → Puerto Rico</a>
+  <div class="panel compose">
+    <label for="trip">Your trip, in your words</label>
+    <textarea id="trip" placeholder="e.g. I'm at 165 Whitney Ave in New Haven. I need to be in Miami one of the next two weekends after Jan 10. On Thursday Jan 21 I'm at my sister's in Princeton, NJ, so I could leave from there too. Cheapest is best."></textarea>
+    <div class="row">
+      <div class="examples">Try:
+        <a data-t="I'm at 165 Whitney Ave in New Haven, CT. I need to be in Miami one of the two weekends after January 10. On Thursday January 21 I'm at my sister's in Princeton, NJ, so I could also leave from there that day. Cheapest is best.">two doors, two weekends</a>
+        <a data-t="Boulder, CO to San Francisco, any weekday the week of February 8. I want the fastest trip and no more than an hour and a half to the airport.">fastest, one week</a>
+        <a data-t="Wedding in Savannah! I live in Bozeman, Montana and can leave Wednesday March 3 or Thursday March 4.">two specific days</a>
+        <a data-t="chicago sometime, from home">too vague</a>
+      </div>
+      <button id="read">Read my trip</button>
+    </div>
   </div>
 
-  <div id="out"></div>
+  <div id="ai"></div>
+  <div id="journey"></div>
+  <div id="results"></div>
 
   <div class="how" id="how">
-    <div class="panel"><b>1 · What's possible</b>Airports within your drive or train time; which routes fly in your month (public flight records, timetables, route announcements).</div>
-    <div class="panel"><b>2 · Every scenario</b>Each routing on each day of your window it usually flies, with door-to-door time incl. connection risk.</div>
-    <div class="panel"><b>3 · Predict the price, per date</b>The route's typical fare (government data) × learned date effects: weekday, how far ahead, holidays (from 5 M public fares).</div>
-    <div class="panel"><b>4 · Check the top 5 live</b>Google Flights (via SerpApi) for the top 5 only, one search per date: a handful of searches instead of hundreds.</div>
+    <div class="panel"><b>1 · Say it your way</b>Different doors on different days, a few weekends, several cities: an AI turns your words into a plan (it fills a fixed form; it never ranks or prices).</div>
+    <div class="panel"><b>2 · You confirm</b>Every address is geocoded and every date checked by code. Missing or unclear? It asks. Click a day to drop it.</div>
+    <div class="panel"><b>3 · Every scenario, predicted</b>Each door × each reachable airport × each route × each day it flies: time door to door, connection risk, the chance it flies that day, a learned date-level price.</div>
+    <div class="panel"><b>4 · Only the top 5 checked live</b>Google Flights (via SerpApi), one search per date: a handful of searches instead of hundreds.</div>
   </div>
 
   <footer>CPSC 1710 final project · Leopold Forest · December 2026. Predictions come from public data (BTS, DOT, OpenStreetMap, Census, public timetables).
-    Live prices: Google Flights results via SerpApi, cached; a small search budget is shared by all reviewers. One-way, economy, up to one stop.</footer>
+    Trip reading: an LLM via OpenRouter (providers that don't keep data). Live prices: Google Flights results via SerpApi, cached; a small search budget is shared by all reviewers. One-way, economy, up to one stop.</footer>
 </div>
 
 <script>
@@ -55,52 +54,312 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const hm = m => m == null ? '—' : `${Math.floor(m / 60)}h${String(Math.round(m % 60)).padStart(2, '0')}`;
 const usd = v => v == null ? '—' : '$' + Math.round(v).toLocaleString('en-US');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 const modeName = {car: 'car', car_or_train: 'car or train', train: 'train', transit: 'public transport'};
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const dayLabel = iso => { const d = new Date(iso + 'T12:00:00'); return `${DOW[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}`; };
+const title = s => String(s || '').toLowerCase().replace(/\b\w/g, c => c.toUpperCase()).replace(/\b(Ct|Ny|Nj|Ma|Ri|Pa|Fl|Ca|Co|Mt|Ga|Il|Tx|Wa|Vt|Nh|Me|Md|Va|Dc)\b/g, c => c.toUpperCase());
+const shortPlace = s => title(String(s || '').split(',').slice(0, 2).join(',').replace(/, \d{5}$/, ''));
+const NEON = '#E8FF3B', BLUE = '#3D8BFF', CYAN = '#5CE1FF', MUTED = '#8C96A3';
 
-// default window: the 10 days starting about 4 weeks out, on a Monday
-const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-(() => { const d = new Date(); d.setDate(d.getDate() + 28 + ((1 - d.getDay() + 7) % 7));
-  $('#day_from').value = iso(d); const e = new Date(d); e.setDate(e.getDate() + 9); $('#day_to').value = iso(e);
-  const min = new Date(); min.setDate(min.getDate() + 1); const max = new Date(); max.setDate(max.getDate() + 330);
-  for (const id of ['#day_from', '#day_to']) { $(id).min = iso(min); $(id).max = iso(max); } })();
+let S = {};   // current plan state
 
-document.querySelectorAll('.examples a').forEach(a => a.onclick = () => {
-  $('#origin').value = a.dataset.o; $('#destination').value = a.dataset.d; $('#f').requestSubmit(); });
+document.querySelectorAll('.examples a').forEach(a => a.onclick = () => { $('#trip').value = a.dataset.t; readTrip(); });
+$('#trip').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) readTrip(); });
+$('#read').onclick = readTrip;
 
-function body() {
-  return JSON.stringify({origin: $('#origin').value, destination: $('#destination').value,
-    day_from: $('#day_from').value, day_to: $('#day_to').value,
-    max_drive_hours: +$('#drive').value, sort: $('#sort').value});
-}
-
-async function post(url) {
-  const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: body()});
+async function api(url, body) {
+  const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   if (r.status === 401) { location.href = '/login'; throw new Error('login'); }
-  const j = await r.json();
-  if (!r.ok) throw j.detail || j;
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw (j.detail || j);
   return j;
 }
 
-function steps(state) {
-  const s = (i, t, d) => `<div class="step ${state[i]}"><div class="n">STEP ${i + 1}</div><div class="t">${t}</div><div class="d" id="sd${i}">${d}</div></div>`;
-  return `<div class="steps">${s(0, 'Find your airports', 'Ground time from your door to every airport in reach')}
-    ${s(1, 'Predict & rank every scenario', 'Routes × dates: season, schedule days, connections, delays, date-level price')}
-    ${s(2, 'Live-check the top 5', 'One search per date, then matched back')}</div>`;
+function typeText(el, text, done) {
+  el.innerHTML = '<span class="t"></span><span class="caret"></span>';
+  const t = $('.t', el); let i = 0;
+  const step = () => { i = Math.min(text.length, i + 2); t.textContent = text.slice(0, i);
+    if (i < text.length) setTimeout(step, 14); else { $('.caret', el).remove(); done && done(); } };
+  step();
 }
 
-function calendarStrip(r) {
-  const vals = r.calendar.filter(c => c.cheapest).map(c => c.cheapest);
-  if (!vals.length) return '';
-  const lo = Math.min(...vals), hi = Math.max(...vals);
-  const bars = r.calendar.map(c => {
-    const h = c.cheapest ? 18 + 62 * (c.cheapest - lo) / Math.max(1, hi - lo) : 0;
-    return `<div class="day ${c.in_top ? 'top' : ''}" title="${esc(c.date)}: ${c.scenarios} scenarios">
-      <div class="v">${c.cheapest ? usd(c.cheapest) : '—'}</div><div class="bar" style="height:${h}px"></div><div class="l">${esc(c.label)}</div></div>`;
-  }).join('');
-  return `<div class="panel cal"><div class="calh">Cheapest predicted fare per day <span>· highlighted: days in the top 5</span></div><div class="days">${bars}</div></div>`;
+async function readTrip() {
+  const text = $('#trip').value.trim();
+  if (text.length < 3) { $('#trip').focus(); return; }
+  $('#read').disabled = true; $('#read').textContent = 'Reading…';
+  $('#journey').innerHTML = ''; $('#results').innerHTML = '';
+  $('#ai').innerHTML = `<div class="panel ai"><div class="who">Trip reader · AI</div><div class="say"><span class="caret"></span></div></div>`;
+  try {
+    renderPlan(await api('/api/plan', {text}));
+  } catch (e) {
+    $('#ai').innerHTML = `<div class="callout err">${esc(typeof e === 'string' ? e : e.message || 'The trip reader failed; please try again.')}</div>`;
+  }
+  $('#read').disabled = false; $('#read').textContent = 'Read my trip';
 }
 
-function scenarioCard(s, i) {
+function renderPlan(r) {
+  S = {plan: r.plan, places: r.places, dests: r.dests, off: new Set(), ready: r.ready};
+  $('#how').style.display = 'none';
+  $('#ai').innerHTML = `<div class="panel ai"><div class="who">Trip reader · AI</div><div class="say" id="say"></div><div id="planbody" style="opacity:0;transition:opacity .5s"></div></div>`;
+  const deps = r.places.map((p, i) => `<div class="dep"><div class="where">${esc(shortPlace(p.name))}<small>${esc(p.why)}</small></div>
+      ${p.dates.map(d => `<span class="chip" data-k="${i}|${d}" title="click to drop or restore this day">${dayLabel(d)}</span>`).join('')}</div>`).join('');
+  const dests = r.dests.map(d => `<div class="dep"><div class="where">${esc(d.label)}</div>${d.airports.map(a => `<span class="chip ap">${esc(a)}</span>`).join('')}</div>`).join('');
+  const qs = r.questions.length ? `<div class="qs"><h4>A few questions first</h4>${r.questions.map((q, i) => `<div class="q">${esc(q.q)}</div>
+      ${q.choices.length ? `<div class="choices">${q.choices.map(c => `<a data-q="${i}" data-c="${esc(c)}">${esc(c)}</a>`).join('')}</div>` : ''}
+      <input data-a="${i}" placeholder="Your answer">`).join('')}
+      <div class="go-row"><button id="answer">Update the plan</button></div></div>` : '';
+  const hours = r.plan.max_ground_hours;
+  const opt = (v, l) => `<option value="${v}" ${Math.abs(v - hours) < .01 ? 'selected' : ''}>${l}</option>`;
+  $('#planbody').innerHTML = `
+    ${deps || dests ? `<div class="plan"><div><h4>Leaving from · click a day to drop it</h4>${deps || '<div class="pending">not yet known</div>'}</div>
+      <div><h4>Going to</h4>${dests || '<div class="pending">not yet known</div>'}</div></div>` : ''}
+    ${r.assumptions.length ? `<ul class="assume">${r.assumptions.map(a => `<li>Assumed: ${esc(a)}</li>`).join('')}</ul>` : ''}
+    ${qs}
+    ${r.ready ? `<div class="go-row">
+      <div><label for="drive">Max to airport</label><select id="drive">${opt(1, '1 h')}${opt(1.5, '1 h 30')}${opt(2, '2 h')}${opt(2.5, '2 h 30')}${opt(3, '3 h')}${opt(4, '4 h')}</select></div>
+      <div><label for="sort">Rank by</label><select id="sort"><option value="value">Best value</option><option value="cost">Cheapest</option><option value="time">Fastest</option></select></div>
+      <div class="grow"></div>
+      <button class="ghost" id="edit">Change my words</button><button id="search">Find my best 5 →</button></div>` : ''}`;
+  if ($('#sort')) $('#sort').value = r.plan.priority;
+  typeText($('#say'), r.summary || 'Here is what I understood.', () => $('#planbody').style.opacity = 1);
+  document.querySelectorAll('.chip[data-k]').forEach(c => c.onclick = () => {
+    const k = c.dataset.k; S.off.has(k) ? S.off.delete(k) : S.off.add(k); c.classList.toggle('off', S.off.has(k));
+    const left = activePlan().departures.reduce((n, d) => n + d.dates.length, 0);
+    if ($('#search')) $('#search').disabled = left === 0;
+  });
+  document.querySelectorAll('.choices a[data-q]').forEach(a => a.onclick = () => { $(`input[data-a="${a.dataset.q}"]`).value = a.dataset.c; });
+  if ($('#answer')) $('#answer').onclick = () => {
+    const lines = r.questions.map((q, i) => [q.q, $(`input[data-a="${i}"]`).value.trim()]).filter(x => x[1]);
+    if (!lines.length) return;
+    $('#trip').value += '\n' + lines.map(([q, a]) => `(${q}) ${a}`).join('\n');
+    readTrip();
+  };
+  if ($('#edit')) $('#edit').onclick = () => { $('#trip').focus(); $('#trip').scrollIntoView({behavior: 'smooth', block: 'center'}); };
+  if ($('#search')) $('#search').onclick = search;
+}
+
+function activePlan() {
+  return {
+    departures: S.places.map((p, i) => ({origin: p.text, dates: p.dates.filter(d => !S.off.has(`${i}|${d}`)), why: p.why}))
+      .filter(d => d.dates.length),
+    destinations: S.plan.destinations,
+    max_ground_hours: +($('#drive') ? $('#drive').value : S.plan.max_ground_hours),
+    priority: $('#sort') ? $('#sort').value : S.plan.priority,
+  };
+}
+
+/* ------------------------------ the map ------------------------------ */
+let US = null;
+const W = 975, H = 610, TOPPAD = 44, BOTPAD = 78;
+
+function makeMap(el) {
+  el.innerHTML = `<div class="mapwrap"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Map of the search">
+      <defs><filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+      <g class="z"><g class="states"></g><g class="access"></g><g class="flights"></g><g class="tops"></g><g class="nodes"></g><g class="labels"></g><g class="badges"></g></g></svg>
+    <div class="caption"><span class="k">›</span><span id="cap"></span></div>
+    <div class="legend">your door<i style="background:${NEON};height:8px;width:8px;border-radius:50%"></i><br>ground to airport<i style="background:${BLUE};opacity:.6"></i><br>flight route<i style="background:${BLUE}"></i><br>top 5<i style="background:${NEON}"></i></div>
+    <div class="counters">
+      <div><b id="c-ap">0</b><span>airports in reach</span></div><div><b id="c-rt">0</b><span>routes</span></div>
+      <div><b id="c-dy">0</b><span>departure days</span></div><div class="hot"><b id="c-sc">0</b><span>scenarios ranked</span></div>
+      <div><b id="c-lv">0</b><span>live searches</span></div></div></div>`;
+  const proj = d3.geoAlbersUsa().scale(1300).translate([487.5, 305]);
+  const P = (lat, lon) => (lat == null || lon == null) ? null : proj([lon, lat]);
+  const svg = d3.select(el).select('svg'), z = svg.select('.z');
+  z.select('.states').selectAll('path').data(topojson.feature(US, US.objects.states).features).join('path')
+    .attr('class', 'state').attr('d', d3.geoPath()).attr('opacity', 0).transition().duration(800).attr('opacity', 1);
+  let k = 1;
+  const sizeAll = (sel, kk) => {
+    sel.selectAll('[data-r]').attr('r', function () { return +this.dataset.r / kk; });
+    sel.selectAll('[data-sw]').attr('stroke-width', function () { return +this.dataset.sw / kk; });
+    sel.selectAll('[data-fs]').attr('font-size', function () { return +this.dataset.fs / kk; })
+      .attr('x', function () { return +this.dataset.x + +this.dataset.dx / kk; })
+      .attr('y', function () { return +this.dataset.y + +this.dataset.dy / kk; });
+  };
+  const M = {
+    P, z,
+    caption(t) { const c = $('#cap'); c.style.opacity = 0; setTimeout(() => { c.textContent = t; c.style.transition = 'opacity .3s'; c.style.opacity = 1; }, 150); },
+    count(id, to, dur = 900) {
+      const el = document.getElementById(id), from = +el.textContent.replace(/,/g, '') || 0;
+      d3.select(el).transition().duration(dur).ease(d3.easeCubicOut)
+        .tween('text', () => { const i = d3.interpolateRound(from, to); return t => { el.textContent = i(t).toLocaleString('en-US'); }; });
+    },
+    zoomTo(pts, dur = 1200, maxK = 6, pad = 50) {
+      pts = pts.filter(Boolean);
+      if (!pts.length) return sleep(0);
+      const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      const aw = W - 2 * (pad + 110), ah = H - TOPPAD - BOTPAD - 2 * pad;   // side room for place names
+      const nk = Math.max(1, Math.min(maxK, aw / Math.max(1, x1 - x0), ah / Math.max(1, y1 - y0)));
+      const tx = W / 2 - nk * (x0 + x1) / 2, ty = TOPPAD + (H - TOPPAD - BOTPAD) / 2 - nk * (y0 + y1) / 2;
+      k = nk;
+      const t = z.transition('zoom').duration(dur).ease(d3.easeCubicInOut).attr('transform', `translate(${tx},${ty}) scale(${nk})`);
+      sizeAll(t, nk);
+      return sleep(dur);
+    },
+    dot(layer, p, r, fill, cls = '') {
+      return z.select('.' + layer).append('circle').attr('class', cls).attr('cx', p[0]).attr('cy', p[1])
+        .attr('data-r', r).attr('r', 0).attr('fill', fill).call(s => s.transition().duration(450).ease(d3.easeBackOut).attr('r', r / k));
+    },
+    label(p, text, fs, fill, dx = 6, dy = -6, weight = 400, anchor = 'start') {
+      return z.select('.labels').append('text').text(text).attr('text-anchor', anchor).attr('data-x', p[0]).attr('data-y', p[1]).attr('data-dx', dx).attr('data-dy', dy)
+        .attr('data-fs', fs).attr('font-size', fs / k).attr('x', p[0] + dx / k).attr('y', p[1] + dy / k).attr('fill', fill)
+        .attr('font-family', 'Consolas, Menlo, monospace').attr('font-weight', weight).attr('paint-order', 'stroke')
+        .attr('stroke', '#050505').attr('data-sw', 3).attr('stroke-width', 3 / k).attr('opacity', 0)
+        .call(s => s.transition().duration(400).attr('opacity', 1));
+    },
+    line(layer, d, color, sw, opacity, dur, delay) {
+      const p = z.select('.' + layer).append('path').attr('d', d).attr('fill', 'none').attr('stroke', color)
+        .attr('data-sw', sw).attr('stroke-width', sw / k).attr('stroke-linecap', 'round').attr('opacity', opacity);
+      const L = p.node().getTotalLength();
+      p.attr('stroke-dasharray', `${L} ${L}`).attr('stroke-dashoffset', L)
+        .transition().delay(delay).duration(dur).ease(d3.easeCubicOut).attr('stroke-dashoffset', 0);
+      return p;
+    },
+  };
+  return M;
+}
+const arcD = (a, b, bend = .2) => {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  return `M${a[0]},${a[1]} Q${(a[0] + b[0]) / 2 + dy * bend},${(a[1] + b[1]) / 2 - dx * bend} ${b[0]},${b[1]}`;
+};
+const lineD = (a, b) => `M${a[0]},${a[1]} L${b[0]},${b[1]}`;
+
+async function search() {
+  const plan = activePlan();
+  if (!plan.departures.length) return;
+  $('#search').disabled = true;
+  $('#results').innerHTML = '';
+  if (!US) US = await (await fetch('/static/us-states.json')).json();
+  const M = makeMap($('#journey'));
+  $('#journey').scrollIntoView({behavior: 'smooth', block: 'start'});
+  const rankP = api('/api/rank', plan);
+  rankP.catch(() => {});
+
+  // 1 · your doors
+  const doors = S.places.map((p, i) => ({...p, i, xy: M.P(p.lat, p.lon)})).filter(p => plan.departures.some(d => d.origin === p.text));
+  const destPts = S.dests.map(d => M.P(d.lat, d.lon));
+  M.caption(`Locating your door${doors.length > 1 ? 's' : ''}…`);
+  await sleep(500);
+  await M.zoomTo([...doors.map(d => d.xy), ...destPts], 1300, 4);
+  doors.forEach(d => { if (!d.xy) return;
+    M.dot('nodes', d.xy, 7, NEON, 'pulse').attr('opacity', .5);
+    M.dot('nodes', d.xy, 6, NEON).attr('stroke', '#050505').attr('data-sw', 2).attr('stroke-width', 2 / 1);
+    M.label(d.xy, shortPlace(d.name), 12, NEON, 10, -10, 700); });
+  M.count('c-dy', plan.departures.reduce((n, d) => n + d.dates.length, 0), 700);
+  M.caption(`Looking for every airport within ${hm(plan.max_ground_hours * 60)} by car, train or transit…`);
+
+  let r;
+  try { [r] = await Promise.all([rankP, sleep(1300)]); }
+  catch (e) {
+    const msg = typeof e === 'string' ? e : (e.message && e.message !== 'login' ? e.message : 'Search failed; please change the plan.');
+    M.caption(msg); $('#results').innerHTML = `<div class="callout err">${esc(msg)}</div>`; $('#search').disabled = false; return;
+  }
+  const AP = code => r.airports[code] ? M.P(r.airports[code].lat, r.airports[code].lon) : null;
+  const doorXY = i => { const o = r.origins[i]; return o ? M.P(o.lat, o.lon) : null; };
+
+  // 2 · airports in reach
+  const access = r.access.filter(a => AP(a.code) && doorXY(a.o));
+  const originCodes = [...new Set(access.map(a => a.code))];
+  await M.zoomTo([...r.origins.map(o => M.P(o.lat, o.lon)), ...originCodes.map(AP)], 1000, 6);
+  access.sort((a, b) => a.minutes - b.minutes).forEach((a, j) => {
+    M.line('access', lineD(doorXY(a.o), AP(a.code)), BLUE, 1.3, .55, 550, j * 55);
+  });
+  originCodes.forEach((c, j) => setTimeout(() => { M.dot('nodes', AP(c), 3.6, BLUE); M.label(AP(c), c, 10, '#A8D8FF'); }, 250 + j * 55));
+  M.count('c-ap', originCodes.length, 300 + originCodes.length * 55);
+  M.caption(`${originCodes.length} airports in reach: ${originCodes.slice(0, 8).join(', ')}${originCodes.length > 8 ? '…' : ''}`);
+  await sleep(700 + originCodes.length * 55);
+
+  // 3 · every route
+  const destCodes = [...new Set(r.routings.map(x => x.to))];
+  const viaCodes = [...new Set(r.routings.map(x => x.via).filter(Boolean))];
+  const all = [...r.origins.map(o => M.P(o.lat, o.lon)), ...originCodes.map(AP), ...destCodes.map(AP), ...viaCodes.map(AP)];
+  M.caption(`Every route from those airports to ${r.destinations.map(d => d.label.split(' (')[0]).join(' or ')}: direct and one-stop`);
+  await M.zoomTo(all, 1300, 4.5);
+  r.destinations.forEach(d => { const p = M.P(d.lat, d.lon); if (p) M.label(p, d.label.split(' (')[0], 12, CYAN, -14, 4, 700, 'end'); });
+  destCodes.forEach(c => { if (AP(c)) { M.dot('nodes', AP(c), 4, CYAN); M.label(AP(c), c, 10, CYAN, 6, 12); } });
+  viaCodes.forEach(c => { if (AP(c)) M.dot('nodes', AP(c), 2.4, MUTED); });
+  const shown = r.routings.slice(0, 160);
+  const spread = Math.min(1800, shown.length * 30);
+  shown.forEach((x, j) => {
+    const a = AP(x.from), b = AP(x.to), v = x.via && AP(x.via), delay = j * spread / Math.max(1, shown.length);
+    if (!a || !b) return;
+    if (v) { M.line('flights', arcD(a, v, .15), BLUE, .9, .32, 650, delay); M.line('flights', arcD(v, b, .15), BLUE, .9, .32, 650, delay + 300); }
+    else M.line('flights', arcD(a, b), BLUE, 1.1, .45, 800, delay);
+  });
+  M.count('c-rt', r.routings.length, spread + 400);
+  await sleep(spread + 900);
+
+  // 4 · scenarios ranked
+  M.caption(`${r.routings.length} routes × ${r.days.length} days they fly → ${r.scenarios_ranked.toLocaleString('en-US')} door-to-door scenarios, scored in ${r.seconds}s`);
+  M.count('c-sc', r.scenarios_ranked, 1400);
+  const fl = M.z.select('.flights').selectAll('path');
+  for (let t = 0; t < 7; t++) {      // scanning shimmer
+    fl.filter(() => Math.random() < .18).transition().duration(160).attr('stroke', CYAN).attr('opacity', .9)
+      .transition().duration(260).attr('stroke', BLUE).attr('opacity', .35);
+    await sleep(200);
+  }
+
+  // 5 · keep the top 5
+  M.caption(`Top ${r.top.length} kept. Everything else set aside.`);
+  M.z.selectAll('.access path, .flights path').transition().duration(700).attr('opacity', .07);
+  M.z.selectAll('.labels text').transition().duration(700).attr('opacity', 0);
+  M.z.selectAll('.nodes circle:not(.pulse)').transition().duration(700).attr('opacity', .35);
+  const topPaths = [];
+  [...r.top].reverse().forEach((s, jj) => {
+    const j = r.top.length - 1 - jj, delay = 600 + j * 260;
+    const door = doorXY(s.o_idx), a = AP(s.origin), b = AP(s.dest), v = s.via && AP(s.via);
+    if (!a || !b) return;
+    if (door) M.line('tops', lineD(door, a), NEON, 2, .95, 450, delay);
+    const legs = v ? [arcD(a, v, .15), arcD(v, b, .15)] : [arcD(a, b)];
+    const ps = legs.map((d, q) => M.line('tops', d, NEON, 2.4, 1, 700, delay + 350 + q * 300).attr('filter', 'url(#glow)'));
+    topPaths[j] = ps;
+    const last = ps[ps.length - 1].node(), L = last.getTotalLength(), pt = last.getPointAtLength(L * (.22 + .13 * j));
+    setTimeout(() => {
+      const g = M.z.select('.badges').append('g').attr('class', 'badge').attr('data-rank', j);
+      g.append('circle').attr('cx', pt.x).attr('cy', pt.y).attr('data-r', 10).attr('r', 10 / 1e9).attr('fill', '#050505')
+        .attr('stroke', NEON).attr('data-sw', 2).attr('stroke-width', 2 / 1e9)
+        .transition().duration(350).ease(d3.easeBackOut).attr('r', 10 / curK()).attr('stroke-width', 2 / curK());
+      g.append('text').text(j + 1).attr('data-x', pt.x).attr('data-y', pt.y).attr('data-dx', 0).attr('data-dy', 4).attr('data-fs', 12)
+        .attr('x', pt.x).attr('y', pt.y + 4 / curK()).attr('font-size', 12 / curK()).attr('text-anchor', 'middle')
+        .attr('fill', NEON).attr('font-family', 'Bahnschrift, Segoe UI, sans-serif').attr('font-weight', 700);
+    }, delay + 1000);
+    [s.origin, s.via, s.dest].filter(Boolean).forEach(c => M.z.selectAll('.labels text').filter(function () { return this.textContent === c; })
+      .transition().delay(delay).duration(400).attr('opacity', 1));
+  });
+  M.z.selectAll('.labels text').filter(function () { const f = this.getAttribute('fill'); return f === NEON || (f === CYAN && this.getAttribute('font-weight') === '700'); })
+    .transition().delay(600).duration(400).attr('opacity', 1);
+  await sleep(600 + r.top.length * 260 + 1100);
+  function curK() { const t = M.z.attr('transform') || ''; const m = /scale\(([\d.]+)/.exec(t); return m ? +m[1] : 1; }
+
+  renderCards(r, plan);
+  if (!r.top.length) { M.caption('No scenario found: try other days or a longer ground time.'); $('#search').disabled = false; return; }
+
+  // 6 · live check of the top 5
+  const nDates = new Set(r.top.map(s => s.date)).size;
+  M.caption(`Checking only these ${r.top.length} against live prices: ${nDates} search${nDates > 1 ? 'es' : ''}, one per date…`);
+  let checking = true;
+  const runner = async () => {
+    while (checking) {
+      topPaths.forEach(ps => (ps || []).forEach((p, q) => {
+        const node = p.node(), L = node.getTotalLength();
+        M.z.select('.badges').append('circle').attr('r', 3.2 / curK()).attr('fill', CYAN).attr('filter', 'url(#glow)')
+          .transition().delay(q * 600).duration(1100).ease(d3.easeLinear)
+          .attrTween('transform', () => t => { const pt = node.getPointAtLength(t * L); return `translate(${pt.x},${pt.y})`; }).remove();
+      }));
+      await sleep(1300);
+    }
+  };
+  runner();
+  let c;
+  try { c = await api('/api/check', plan); } catch (e) { c = {status: 'error', message: 'Live check failed.'}; }
+  checking = false;
+  applyLive(r, c, M);
+  $('#search').disabled = false;
+}
+
+/* ------------------------------ results ------------------------------ */
+function card(s, i) {
   const route = [s.origin, s.via, s.dest].filter(Boolean).map(esc).join('<span class="arrow">→</span>');
   const air = [...new Set(s.legs.flatMap(l => l.airlines))].slice(0, 3).map(esc).join(', ');
   const times = s.legs.filter(l => l.typical_dep).map(l => `${esc(l.flight)} usually ${esc(l.typical_dep)}–${esc(l.typical_arr)}${l.days ? ' (' + esc(l.days) + ')' : ''}`).join('<br>');
@@ -108,89 +367,68 @@ function scenarioCard(s, i) {
   const risk = s.missed_connection_risk ? `<span class="tag warn">missed-connection risk ${esc(s.missed_connection_risk)}</span>` : '';
   const alt = (s.ground_alternatives || []).map(g => `${modeName[g.mode] || g.mode} ${hm(g.minutes)}${g.fare ? ' · ' + usd(g.fare) : ''}`).join(' · ');
   const why = (s.price_why || []).map(w => `<span class="tag">${esc(w)}</span>`).join('');
-  const fare = s.fare ? `<div class="price">${usd(s.fare.likely)} <small>${usd(s.fare.low)}–${usd(s.fare.high)}</small></div>
-    <div class="meta">typical ${usd(s.fare.typical)} (${esc(s.fare.basis)}) × date ${s.fare.factor.toFixed(2)}</div><div>${why}</div>
-    ${s.p_flies < 0.8 ? `<div><span class="tag warn">flies that day: ~${Math.round(s.p_flies * 100)}% likely</span></div>` : ''}` : '<div class="pending">no fare data for this market</div>';
-  return `<div class="card" style="animation-delay:${i * 60}ms">
+  const flies = s.p_flies < 0.8 ? `<span class="tag warn">flies that day: ~${Math.round(s.p_flies * 100)}% likely</span>` : '';
+  return `<div class="card" style="animation-delay:${i * 80}ms">
     <div class="rank">${s.rank}</div>
     <div>
-      <div class="route">${route} <span class="tag date">${esc(s.date_label)}</span></div>
+      <div class="route">${route} <span class="tag date">${esc(s.date_label)}</span><span class="from-chip">from ${esc(shortPlace(s.from))}</span></div>
       <div class="meta">${esc(s.origin_city)} → ${esc(s.dest_city)} · ${s.nonstop ? 'non-stop' : 'one stop'} · ${esc(air)}</div>
-      <div class="meta">Door-to-door <b>${s.door_estimated ? '~' : ''}${hm(s.door_minutes)}</b> · to airport <b>${hm(s.ground.minutes)}</b> by ${esc(modeName[s.ground.mode] || s.ground.mode)}${alt ? ' (or ' + alt + ')' : ''}</div>
+      <div class="meta">Door-to-door <b>${s.door_estimated ? '~' : ''}${hm(s.door_minutes)}</b> · to the airport <b>${hm(s.ground.minutes)}</b> by ${esc(modeName[s.ground.mode] || s.ground.mode)}${alt ? ' (or ' + alt + ')' : ''}</div>
       ${times ? `<div class="flt">${times}</div>` : ''}
-      <div><span class="tag">${esc(s.weekly_flights)} flights/wk</span>${ontime}${risk}${s.season_label && s.season_label !== 'year_round' ? `<span class="tag">${esc(s.season_label.replace('_', ' '))}</span>` : ''}</div>
+      <div class="why"><span class="tag">${esc(s.weekly_flights)} flights/wk</span>${ontime}${risk}${why}${flies}${s.season_label && s.season_label !== 'year_round' ? `<span class="tag">${esc(s.season_label.replace('_', ' '))}</span>` : ''}</div>
     </div>
-    <div class="col"><h4>Predicted price</h4>${fare}</div>
-    <div class="col live" id="live${i}"><h4>Live check</h4><div class="pending">waiting for the top 5…</div></div>
+    <div class="col live" id="live${i}"><h4>Live price</h4><div class="pending">checking…</div></div>
   </div>`;
+}
+
+function renderCards(r, plan) {
+  const by = {value: `best value: predicted price + $${r.value_of_time} per hour door to door`, cost: 'lowest predicted price, then the shorter trip',
+    time: 'non-stop first, then shortest door-to-door time'}[plan.priority];
+  $('#results').innerHTML = `<h2 style="margin-top:26px">Your best ${r.top.length}</h2>
+    <div class="summary"><span>${r.origins.map(o => `<b>${esc(shortPlace(o.name))}</b> (${o.dates.length} day${o.dates.length > 1 ? 's' : ''})`).join(' · ')}</span>
+      <span>to <b>${esc(r.destinations.map(d => d.label).join(' or '))}</b></span>
+      <span><b>${r.scenarios_ranked.toLocaleString('en-US')}</b> scenarios ranked in <b>${r.seconds}s</b></span><span>live checks left today: <b>${r.budget.left}</b></span></div>
+    ${r.top.map(card).join('')}<div id="best"></div>
+    <ul class="notes">
+      <li>Ranked by ${by}, plus a $${r.miss_cost} penalty × the chance the flight doesn't fly that day; at most 2 dates per routing, one routing per airport pair and day, and the 5 spread over your options.</li>
+      <li><b>Prices:</b> we only show a price we can stand behind. From public data alone our predictions aren't yet reliably within ±10%, so predicted prices only decide the order; every price on this page comes from the live check.</li>
+      <li>Date effects learned from public fares (searches before June 2026), tested on July–Sept 2026: the date we rank cheapest in a 14-day window is within 10% of the real cheapest ${Math.round(r.backtest.model_pick_within_10pct_of_cheapest_date * 100)}% of the time (a random date: ${Math.round(r.backtest.random_pick_within_10pct * 100)}%).</li>
+      <li>The AI only turned your words into the plan you confirmed. Everything after is plain code: the same plan always gives the same top 5.</li>
+    </ul>`;
 }
 
 function liveCell(m, s) {
   const rare = s.weekly_flights < 6.5 ? ` This route flies about ${esc(s.weekly_flights)} times a week, so maybe not on this weekday.` : '';
-  if (!m.found) {
-    return `<h4>Live check</h4><div class="pending">Not in the live results for this date.${rare || ' One multi-airport search returns a limited list, so a daily route can be missing.'}</div>`;
-  }
+  if (!m.found) return `<h4>Live price</h4><div class="pending">Not in the live results for this date.${rare || ' One multi-airport search returns a limited list, so a daily route can be missing.'}</div>`;
   const c = m.cheapest;
   const legs = c.legs.map(l => `<b>${esc(l.flight)}</b> ${esc(l.dep.slice(-5))}→${esc(l.arr.slice(-5))}`).join(' · ');
   const door = s.ground.minutes + c.minutes + (s.dest_ground_minutes || 0);
-  let v = '';
-  if (m.vs_prediction) {
-    const d = m.vs_prediction.diff_pct;
-    v = `<div class="verdict ${m.vs_prediction.in_range ? 'ok' : 'bad'}">${m.vs_prediction.in_range ? '✓ inside' : '✗ outside'} predicted range · ${d > 0 ? '+' : ''}${d}% vs likely</div>`;
-  }
-  return `<h4>Live check · ${m.exact ? 'cheapest' : 'same airports'}</h4><div class="price">${usd(c.price)} <small>${esc(c.legs[0].airline)}</small></div>${v}
-    <div class="flt">${legs}<br>door-to-door ${hm(door)} · ${m.options_found} option${m.options_found > 1 ? 's' : ''} found</div>${m.exact ? '' : `<div class="verdict">Predicted routing not found${rare ? '' : ''}; this is the cheapest trip between the same airports${c.via ? ' via ' + esc(c.via) : ''}, so not compared with the prediction.${rare}</div>`}`;
+  return `<h4>Live price · ${m.exact ? 'this routing' : 'same airports'}</h4><div class="price">${usd(c.price)} <small>${esc(c.legs[0].airline)}</small></div>
+    <div class="flt">${legs}<br>door-to-door ${hm(door)} · ${m.options_found} option${m.options_found > 1 ? 's' : ''} found</div>
+    ${m.exact ? '' : `<div class="verdict">This exact routing wasn't in the results; cheapest between the same airports${c.via ? ' (via ' + esc(c.via) + ')' : ''}.${rare}</div>`}`;
 }
 
-$('#f').onsubmit = async ev => {
-  ev.preventDefault();
-  $('#go').disabled = true; $('#how').style.display = 'none';
-  const out = $('#out');
-  out.innerHTML = steps(['on', '', '']);
-  let r;
-  try {
-    out.innerHTML = steps(['done', 'on', '']);
-    r = await post('/api/rank');
-  } catch (e) {
-    const choices = e.choices && e.choices.length ? `<div class="choices">Did you mean: ${e.choices.map(c => `<a data-c="${esc(c)}">${esc(c)}</a>`).join('')}</div>` : '';
-    const msg = typeof e === 'string' ? e : (e.message && e.message !== 'login' ? e.message : 'Please check the form (place, destination and date).');
-    out.innerHTML = `<div class="callout err">${esc(msg)}${choices}</div>`;
-    out.querySelectorAll('[data-c]').forEach(a => a.onclick = () => { $('#origin').value = a.dataset.c; $('#f').requestSubmit(); });
-    $('#go').disabled = false; return;
+function applyLive(r, c, M) {
+  M.count('c-lv', (c.searches || []).filter(x => x.status === 'live' || x.status === 'cached').length, 600);
+  if (c.status === 'budget' || c.status === 'error' || c.status === 'none') {
+    M.caption(c.message || 'Live check unavailable.');
+    r.top.forEach((s, i) => $('#live' + i).innerHTML = `<h4>Live price</h4><div class="pending">${esc(c.message || 'unavailable')}. No price shown: we don't show predicted prices.</div>`);
+    return;
   }
-  out.innerHTML = steps(['done', 'done', 'on']) +
-    `<div class="summary"><span>From <b>${esc(r.origin)}</b></span><span>To <b>${esc(r.destination)}</b></span>
-     <span><b>${r.origin_airports.length}</b> airports within reach</span><span><b>${r.routings}</b> routings × <b>${r.dates}</b> days = <b>${r.scenarios_ranked}</b> scenarios ranked in <b>${r.seconds}s</b></span>
-     <span>live checks left today: <b>${r.budget.left}</b></span></div>` +
-    calendarStrip(r) + r.top.map(scenarioCard).join('') + `<div id="best"></div>` +
-    `<ul class="notes"><li>Ranked by ${$('#sort').value === 'value' ? `best value: predicted price + $${r.value_of_time} per hour door to door` : $('#sort').value === 'cost' ? 'lowest predicted price, then shorter trip' : 'non-stop first, then shortest door-to-door time'}, plus a $${r.miss_cost} penalty × the chance the flight doesn't fly that day (rare routes, uncertain seasons); at most 2 dates per routing and one routing per airport pair and day in the top 5.</li>
-     <li>Date effects learned from public fares (searches before June 2026) and tested on July–Sept 2026: the date we predict cheapest in a 14-day window is within 10% of the real cheapest date ${Math.round(r.backtest.model_pick_within_10pct_of_cheapest_date * 100)}% of the time (a random date: ${Math.round(r.backtest.random_pick_within_10pct * 100)}%).</li>
-     ${r.notes.filter(n => !n.startsWith('Prices:')).map(n => `<li>${esc(n)}</li>`).join('')}</ul>`;
-  $('#sd0').textContent = `${r.origin_airports.length} airports: ${r.origin_airports.slice(0, 12).join(', ')}${r.origin_airports.length > 12 ? '…' : ''}`;
-  $('#sd1').textContent = `${r.routings} routings × ${r.dates} days → ${r.scenarios_ranked} scenarios → top ${r.top.length}`;
-  if (!r.top.length) { $('#go').disabled = false; return; }
-  $('#sd2').textContent = `Searching live prices for ${new Set(r.top.map(s => s.date)).size} date(s) (10–90 s)…`;
-  try {
-    const c = await post('/api/check');
-    document.querySelector('.steps .step:nth-child(3)').className = 'step done';
-    if (c.status === 'budget' || c.status === 'error') {
-      $('#sd2').textContent = c.message;
-      r.top.forEach((s, i) => $('#live' + i).innerHTML = `<h4>Live check</h4><div class="pending">${esc(c.message)}</div>`);
-    } else {
-      $('#sd2').textContent = `${c.searches.length} search${c.searches.length > 1 ? 'es' : ''} (one per date${c.status === 'cached' ? ', cached' : ''}): ${c.real_itineraries} real itineraries`;
-      c.scenarios.forEach((m, i) => $('#live' + i).innerHTML = liveCell(m, r.top[i]));
-      if (c.best) {
-        const b = c.best, f = x => `${[x.origin, x.via, x.dest].filter(Boolean).join('→')} on ${x.date.slice(5)} ${usd(x.price)}, door-to-door ${hm(x.door_minutes)}`;
-        $('#best').innerHTML = `<div class="callout"><b>Across all ${b.itineraries} real itineraries found on the searched dates:</b><br>
-          cheapest: ${esc(f(b.cheapest))} ${b.cheapest.in_our_top5 ? '<span class="ok">✓ one of our 5</span>' : b.cheapest.airports_in_our_top5 ? '<span class="ok">✓ same airports as one of our 5</span>' : '<span class="bad">not in our 5</span>'}<br>
-          fastest: ${esc(f(b.fastest))} ${b.fastest.in_our_top5 ? '<span class="ok">✓ one of our 5</span>' : b.fastest.airports_in_our_top5 ? '<span class="ok">✓ same airports as one of our 5</span>' : '<span class="bad">not in our 5</span>'}</div>`;
-      }
-    }
-  } catch (e) {
-    $('#sd2').textContent = 'Live check failed: ' + (e.message || 'error');
+  const found = c.scenarios.filter(m => m.found).length;
+  M.caption(`${c.searches.length} live search${c.searches.length > 1 ? 'es' : ''}${c.status === 'cached' ? ' (cached)' : ''} instead of ${r.scenarios_ranked.toLocaleString('en-US')}: ${found} of ${r.top.length} found with real prices`);
+  c.scenarios.forEach((m, i) => {
+    $('#live' + i).innerHTML = liveCell(m, r.top[i]);
+    M.z.selectAll(`.badge[data-rank="${i}"] circle`).transition().duration(500).attr('fill', m.found ? NEON : '#050505').attr('stroke', m.found ? NEON : MUTED);
+    M.z.selectAll(`.badge[data-rank="${i}"] text`).transition().duration(500).attr('fill', m.found ? '#050505' : MUTED);
+  });
+  if (c.best) {
+    const b = c.best, f = x => `${[x.origin, x.via, x.dest].filter(Boolean).join('→')} on ${dayLabel(x.date)} ${usd(x.price)}, door-to-door ${hm(x.door_minutes)}`;
+    const mark = x => x.in_our_top5 ? '<span class="ok">✓ one of our 5</span>' : x.airports_in_our_top5 ? '<span class="ok">✓ same airports as one of our 5</span>' : '<span class="bad">not in our 5</span>';
+    $('#best').innerHTML = `<div class="callout"><b>Across all ${b.itineraries} real itineraries found on the searched dates:</b><br>
+      cheapest: ${esc(f(b.cheapest))} ${mark(b.cheapest)}<br>fastest: ${esc(f(b.fastest))} ${mark(b.fastest)}</div>`;
   }
-  $('#go').disabled = false;
-};
+}
 </script>
 </body>
 </html>

@@ -41,7 +41,7 @@ button:disabled { background: var(--blue-dim); cursor: wait; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .summary { display: flex; flex-wrap: wrap; gap: 10px 26px; color: var(--muted); font-size: 14px; margin-bottom: 16px; }
 .summary b { color: var(--text); }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; margin-bottom: 12px; display: grid; grid-template-columns: 46px 1.5fr 1fr 1.25fr; gap: 16px; align-items: start; animation: rise .5s var(--ease) both; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; margin-bottom: 12px; display: grid; grid-template-columns: 46px 1.6fr 1.1fr; gap: 16px; align-items: start; animation: rise .5s var(--ease) both; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 .rank { font-family: var(--head); font-size: 30px; color: var(--blue); font-weight: 700; line-height: 1; }
 .route { font-family: var(--mono); font-size: 20px; font-weight: 700; letter-spacing: 1px; }
@@ -86,3 +86,57 @@ footer { margin-top: 40px; color: var(--muted); font-size: 12px; border-top: 1px
 .day .v { font-size: 11px; color: var(--muted); }
 .day.top .v { color: var(--text); font-weight: 600; }
 .day .l { font-family: var(--mono); font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 3px; }
+
+/* ---- free-text trip, AI read-back, map ---- */
+.compose { padding: 18px; }
+textarea { width: 100%; min-height: 128px; resize: vertical; background: #07090C; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; font: 16px/1.55 var(--body); }
+textarea:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px rgba(61,139,255,.15); }
+.compose .row { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-top: 12px; flex-wrap: wrap; }
+.compose .examples { margin: 0; }
+.ai { margin-top: 18px; padding: 20px 22px; border-color: var(--blue-dim); animation: rise .5s var(--ease) both; }
+.ai .who { font-family: var(--mono); font-size: 11px; letter-spacing: 2px; color: var(--blue); text-transform: uppercase; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+.ai .who::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
+.ai .say { font-size: 18px; line-height: 1.5; min-height: 27px; }
+.ai .say .caret { display: inline-block; width: 2px; height: 1.1em; background: var(--cyan); vertical-align: -3px; margin-left: 2px; animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.plan { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; margin-top: 16px; }
+.plan h4, .qs h4 { font-family: var(--mono); font-size: 11px; letter-spacing: 2px; color: var(--muted); text-transform: uppercase; font-weight: 400; margin-bottom: 6px; }
+.dep { padding: 10px 0; border-top: 1px solid var(--line); }
+.dep:first-of-type { border-top: 0; }
+.dep .where { font-weight: 600; }
+.dep .where small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+.chip { display: inline-block; font-family: var(--mono); font-size: 12px; padding: 3px 9px; border-radius: 6px; background: #2A2F07; color: var(--neon); margin: 6px 6px 0 0; cursor: pointer; user-select: none; transition: opacity .2s, background .2s; }
+.chip.off { background: #15171B; color: var(--muted); text-decoration: line-through; opacity: .7; }
+.chip.ap { background: #0F2440; color: var(--sky); cursor: default; }
+.assume { color: var(--muted); font-size: 13px; margin-top: 12px; }
+.assume li { margin-left: 18px; }
+.qs { margin-top: 16px; padding: 14px 16px; border: 1px solid #5A4A12; background: #17140A; border-radius: 10px; }
+.qs .q { margin: 10px 0 4px; }
+.qs .q:first-of-type { margin-top: 0; }
+.qs input { margin-top: 6px; }
+.qs .choices a { font-size: 13px; }
+.go-row { display: flex; gap: 12px; align-items: end; margin-top: 16px; flex-wrap: wrap; }
+.go-row > div { width: 160px; }
+.go-row .grow { flex: 1; }
+.ghost { background: transparent; border: 1px solid var(--line); color: var(--muted); }
+.ghost:hover { background: #111; color: var(--text); }
+.mapwrap { position: relative; margin-top: 22px; border: 1px solid var(--line); border-radius: 16px; overflow: hidden;
+  background: radial-gradient(120% 90% at 50% 0%, #0B1220 0%, #060709 60%, #050505 100%); animation: rise .6s var(--ease) both; }
+.mapwrap svg { display: block; width: 100%; height: auto; }
+.mapwrap .state { fill: #10141B; stroke: #232A35; stroke-linejoin: round; }
+.mapwrap .caption { position: absolute; left: 18px; top: 14px; right: 18px; font-family: var(--mono); font-size: 13px; letter-spacing: .5px; color: var(--text); text-shadow: 0 1px 8px #000; }
+.mapwrap .caption .k { color: var(--cyan); margin-right: 8px; }
+.counters { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 0; border-top: 1px solid var(--line); background: rgba(5,5,5,.82); backdrop-filter: blur(4px); }
+.counters div { flex: 1; padding: 10px 14px; border-left: 1px solid var(--line); }
+.counters div:first-child { border-left: 0; }
+.counters b { display: block; font-family: var(--head); font-size: 24px; line-height: 1.1; }
+.counters span { font-family: var(--mono); font-size: 10px; letter-spacing: 1.5px; color: var(--muted); text-transform: uppercase; }
+.counters .hot b { color: var(--neon); }
+.legend { position: absolute; right: 16px; top: 40px; font-size: 11px; color: var(--muted); font-family: var(--mono); line-height: 1.9; text-align: right; }
+.legend i { display: inline-block; width: 18px; height: 2px; vertical-align: middle; margin-left: 6px; }
+.why { margin-top: 6px; }
+.from-chip { font-family: var(--body); font-size: 12px; color: var(--muted); margin-left: 8px; font-weight: 400; letter-spacing: 0; }
+.honest { font-size: 13px; color: var(--muted); margin-top: 6px; }
+@media (max-width: 900px) { .plan { grid-template-columns: 1fr; } .counters b { font-size: 18px; } .legend { display: none; } }
+.pulse { transform-box: fill-box; transform-origin: center; animation: pulse 1.8s ease-out infinite; }
+@keyframes pulse { from { transform: scale(1); opacity: .7; } to { transform: scale(3.2); opacity: 0; } }
