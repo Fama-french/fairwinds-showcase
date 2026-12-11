@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fairwinds Routefinder · demo</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  .box { max-width: 420px; margin: 12vh auto 0; }
+  .box form { display: flex; gap: 10px; margin-top: 18px; }
+  .err { color: var(--red); font-size: 14px; margin-top: 10px; min-height: 20px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="box">
+    <div class="kicker">CPSC 1710 · Final project demo</div>
+    <h1>Fairwinds <span class="neon">Routefinder</span></h1>
+    <p class="sub">Door-to-door US trip prediction, with a live price check on the top 5. This demo is for course reviewers; the password is in the project debrief.</p>
+    <form method="post" action="/login" class="panel">
+      <input type="password" name="password" placeholder="Password" autofocus required autocomplete="current-password">
+      <button type="submit">Enter</button>
+    </form>
+    <div class="err" id="err"></div>
+  </div>
+</div>
+<script>
+  const e = new URLSearchParams(location.search).get('e');
+  if (e) document.getElementById('err').textContent = e === 'wait' ? 'Too many tries; wait a few minutes.' : 'Wrong password.';
+</script>
+</body>
+</html>

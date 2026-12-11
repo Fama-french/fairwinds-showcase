@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fairwinds Routefinder: make your flexibility an advantage</title>
+<meta name="description" content="Door-to-door US travel search that predicts first and checks last. CPSC 1710 final project.">
+<style>
+:root {
+  --bg: #050505; --panel: #0E1013; --line: #262A31; --text: #F5F7FA; --muted: #8C96A3;
+  --blue: #3D8BFF; --blue-dim: #1D4E99; --sky: #A8D8FF; --cyan: #5CE1FF; --neon: #E8FF3B;
+  --head: Bahnschrift, "DIN Alternate", "Avenir Next Condensed", "Segoe UI", Helvetica, Arial, sans-serif;
+  --body: "Segoe UI", -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --mono: Consolas, "SF Mono", Menlo, "Courier New", monospace;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.65 var(--body); }
+a { color: var(--sky); }
+.hero { padding: 80px 24px 40px; max-width: 1060px; margin: 0 auto; }
+.kicker { font-family: var(--mono); font-size: 14px; letter-spacing: 3px; color: var(--blue); text-transform: uppercase; }
+.hero h1 { font-family: var(--head); font-size: clamp(36px, 6vw, 64px); line-height: 1.04; margin: 14px 0 0; }
+.hero h1 .neon { color: var(--neon); }
+nav.toc { position: sticky; top: 0; z-index: 5; background: rgba(5,5,5,.88); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+nav.toc div { max-width: 1060px; margin: 0 auto; padding: 10px 24px; display: flex; gap: 20px; overflow-x: auto; white-space: nowrap; }
+nav.toc a { color: var(--muted); text-decoration: none; font-size: 14px; }
+nav.toc a:hover { color: var(--text); }
+main { max-width: 1060px; margin: 0 auto; padding: 10px 24px 100px; }
+main > p:first-child strong { font-size: 21px; }
+h2 { font-family: var(--head); font-size: 34px; line-height: 1.1; margin: 64px 0 18px; scroll-margin-top: 60px; }
+h2 .gate { display: block; font-family: var(--mono); font-size: 14px; letter-spacing: 3px; color: var(--blue); margin-bottom: 8px; }
+h3 { font-family: var(--head); font-size: 22px; margin: 34px 0 10px; color: var(--text); }
+hr { border: 0; border-top: 1px solid var(--line); margin: 48px 0 0; }
+p, li { color: #D9DEE5; }
+strong { color: var(--text); }
+em { color: var(--sky); font-style: normal; }
+blockquote { margin: 18px 0; padding: 14px 18px; background: var(--panel); border-left: 3px solid var(--neon); border-radius: 8px; }
+blockquote p { margin: 0; }
+code { font-family: var(--mono); font-size: .88em; background: #0F2440; color: var(--sky); padding: 1px 6px; border-radius: 5px; }
+pre { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; overflow-x: auto; }
+pre code { background: none; color: #D9DEE5; padding: 0; font-size: 13.5px; line-height: 1.55; }
+table { width: 100%; border-collapse: collapse; margin: 18px 0; font-size: 15px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: block; overflow-x: auto; }
+th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-family: var(--mono); font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); font-weight: 400; }
+tr:last-child td { border-bottom: 0; }
+figure { margin: 26px 0; }
+figure img { width: 100%; border-radius: 12px; border: 1px solid var(--line); display: block; }
+figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; }
+footer { max-width: 1060px; margin: 0 auto; padding: 24px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="kicker">CPSC 1710 · Final project · Showcase report</div>
+  <h1>Fairwinds Routefinder:<br><span class="neon">make your flexibility an advantage</span></h1>
+</header>
+<nav class="toc"><div><a href="#1-introduction">Introduction</a><a href="#2-how-it-works-methods">How it works (methods)</a><a href="#3-results">Results</a><a href="#4-discussion">Discussion</a><a href="#5-code-and-reproducibility">Code and reproducibility</a><a href="#6-how-it-was-built">How it was built</a><a href="#data-and-ethics">Data and ethics</a></div></nav>
+<main>
+<p><strong>Door-to-door US travel search that predicts first and checks last.</strong> You give it your door, a destination and a day. It finds every airport you can reach and every route between them, ranks the door-to-door trips from public data, and pays for a live price check on the top 5 only.</p>
+<p><em>CPSC 1710 (Intro to AI Applications), final project, Fall 2026 · Leopold Forest · solo project, built with Claude Code as technical co-founder</em></p>
+<table>
+
+<tbody>
+<tr>
+<td><strong>Live demo</strong></td>
+<td><a href="https://fairwinds-demo-f654ef.northcentralus.cloudapp.azure.com">fairwinds-demo-f654ef.northcentralus.cloudapp.azure.com</a>: password-protected (course reviewers: the password is in the debrief)</td>
+</tr>
+<tr>
+<td><strong>Full source code</strong></td>
+<td>browsable on the demo site (<strong>Source code</strong> tab, same password), and as a zip in the course submission. The engine is not public; see <a href="#5-code-and-reproducibility">Code and reproducibility</a></td>
+</tr>
+<tr>
+<td><strong>Slides</strong></td>
+<td><a href="https://fama-french.github.io/fairwinds-presentation/">fama-french.github.io/fairwinds-presentation</a></td>
+</tr>
+<tr>
+<td><strong>Talk (video)</strong></td>
+<td><a href="https://www.loom.com/share/f0e4916010174f6f8ec72d7cdd3f4b51">loom.com/share/f0e4916010174f6f8ec72d7cdd3f4b51</a></td>
+</tr>
+</tbody>
+</table>
+<figure><img src="figures/screens/demo-new-haven-chicago.png" alt="The live demo: New Haven (ZIP 06511) to Chicago on 7 Jan 2027. The engine ranked 34 door-to-door scenarios in 1.3 s; one live search checked the top 5. The real cheapest and fastest trip, HVN→ORD at $59, is our #1." loading="lazy"><figcaption>The live demo: New Haven (ZIP 06511) to Chicago on 7 Jan 2027. The engine ranked 34 door-to-door scenarios in 1.3 s; one live search checked the top 5. The real cheapest and fastest trip, HVN→ORD at $59, is our #1.</figcaption></figure>
+<hr />
+<h2 id="1-introduction"><span class="gate">01</span>Introduction</h2>
+<h3 id="the-problem">The problem</h3>
+<p>Flight search asks for one date, one departure airport and one arrival airport. That's not how people travel. A real request sounds like: <em>"next month, four days around a weekend, from my apartment in New Haven to my friends in Chicago; a bus or train to the airport is fine if it's under four hours."</em></p>
+<p>From New Haven, <strong>19 airports within four hours have a flight to Chicago</strong>. Today you check them one by one, date by date, and add the drive or train ride yourself.</p>
+<h3 id="why-it-is-hard-the-cost-of-checking-everything">Why it is hard: the cost of checking everything</h3>
+<p>Four weekends and three ways to wrap four days around each gives 12 date windows. Times 73 ways to fly from those 19 airports, that's <strong>876 scenarios</strong>. A live price comes from a data provider, one search per airport pair, per date, per direction: <strong>864 searches</strong> for one person's question. At about $0.01 a search (<a href="https://serpapi.com/pricing">SerpApi</a>, $150 for 15,000), that's $8.64 per user search, or over $3 million a year at 1,000 searches a day.</p>
+<h3 id="the-idea-predict-first-check-last">The idea: predict first, check last</h3>
+<p>Predict which trips are best from free public data, then pay to check <strong>only the top 5</strong>. Checking the top 5 of a round trip costs 10 searches instead of 864, <strong>86× cheaper</strong>. The demo built for this report goes further: one multi-airport search checks all five scenarios at once.</p>
+<figure><img src="figures/searches.png" alt="Live searches needed for one flexible trip." loading="lazy"><figcaption>Live searches needed for one flexible trip.</figcaption></figure>
+<h3 id="why-this-project">Why this project</h3>
+<p>I visited Alibaba (Hangzhou) and Trip.com, the team behind TripGenie and TrainPal, to see how the leaders plan trips across trains and flights. I came back with one question: <strong>with today's AI, how far can one person get building this?</strong> This project is the prediction engine at the core: the part that has to be right before any live price is bought.</p>
+<hr />
+<h2 id="2-how-it-works-methods"><span class="gate">02</span>How it works (methods)</h2>
+<pre><code> your door ──▶ 1. what's possible ──▶ 2. rank (plain code) ──▶ 3. predict the price ──▶ 4. live-check the top 5
+              airports in reach,       non-stops first, ground     likely fare + range       one search, matched back
+              routes by month,         time, frequency; one-stops  (DOT fares; neural        to each scenario
+              ground legs              by expected trip time       price model in research)
+</code></pre>
+<h3 id="21-data-free-and-public-only">2.1 Data: free and public only</h3>
+<table>
+<thead>
+<tr>
+<th>What</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Which routes fly, by month (4 years)</td>
+<td>BTS T-100 segment data (every US flight by carrier, monthly)</td>
+</tr>
+<tr>
+<td>Typical flight times, delays, cancellations</td>
+<td>BTS On-Time Performance</td>
+</tr>
+<tr>
+<td>Live schedules this week (for time confidence)</td>
+<td>a free live airline schedule feed, collected daily</td>
+</tr>
+<tr>
+<td>Route launches and cuts</td>
+<td>a weekly watcher: airline and airport news → AI extraction → code validation → human approval; Wikipedia airport pages; DOT Essential Air Service contracts</td>
+</tr>
+<tr>
+<td>Typical fares</td>
+<td>US DOT Consumer Airfare Report (quarterly)</td>
+</tr>
+<tr>
+<td>Door to airport by car</td>
+<td>OpenStreetMap roads (GraphHopper): <strong>528,327 ZIP-to-airport drive times</strong>, all 50 states + DC</td>
+</tr>
+<tr>
+<td>Door to airport by train or bus</td>
+<td>779 public GTFS timetables (Amtrak, commuter rail, city transit): 165 of 688 US airports reachable by public transport</td>
+</tr>
+<tr>
+<td>Places and addresses</td>
+<td>US Census Gazetteer (85,143 places and ZIP areas); Census geocoder for street addresses</td>
+</tr>
+</tbody>
+</table>
+<p>Everything lands in one 228 MB DuckDB database, rebuilt from scratch by one command (<code>routefinder data refresh</code>).</p>
+<h3 id="22-ranking-plain-code-on-purpose">2.2 Ranking: plain code, on purpose</h3>
+<p>The ranking is a fixed, repeatable rule, not a model and not an LLM:</p>
+<blockquote>
+<p>non-stop before one-stop → flies in your month → non-stops by shortest ground time, then most flights per week → one-stops by shortest <em>expected</em> trip time, including the chance of missing the connection (from the first flight's delay history).</p>
+</blockquote>
+<p>Why not let an LLM plan? On the TravelPlanner benchmark (Xie et al., 2024), GPT-4 produced a fully valid travel plan <strong>0.6%</strong> of the time. Travel has hard constraints (the flight must exist, the layover must be legal), and a planner that violates them 99% of the time can't be the core. So the AI in this project lives where it's good: extracting route announcements from news text, and learning price movements.</p>
+<h3 id="23-the-price-layer">2.3 The price layer</h3>
+<ul>
+<li><strong>In the engine (and the demo):</strong> a <em>likely</em> one-way fare and a range from the DOT Consumer Airfare Report, calibrated so the range holds about 8 in 10 real prices.</li>
+<li><strong>In research (branch <code>exp/price-engine</code>):</strong> a ReLU neural network (4 layers of 512) that reads the last price seen, days before departure, holidays, competition, the government's average fare and prices on nearby dates. Like a language model's distribution over the next word, it outputs <strong>a probability for every price move</strong>. We quote the price whose ±10% window holds the most probability, and that probability is the confidence. A price is promised only when the network is confident enough that <strong>every</strong> unseen test month holds ≥ 90%. Later versions use attention over a grid of 11 nearby flight dates, and average 3–4 networks.</li>
+<li>Training data: 3.96 million public fares (2022–2026), later 5.28 million. Always trained on the past and tested on months it never saw.</li>
+</ul>
+<h3 id="24-the-live-check-this-demo">2.4 The live check (this demo)</h3>
+<ol>
+<li>The engine ranks every scenario for the chosen date and keeps the top 5.</li>
+<li><strong>One</strong> Google Flights search (via SerpApi) covers all their origin airports × destination airports for that date: one way, economy, up to one stop. Only airport codes and a date are sent; never the user's address.</li>
+<li>Each real itinerary is matched back to its scenario by routing (origin, connection, destination). A price is compared with the prediction <strong>only when the routing is the same</strong>. Otherwise the card says so.</li>
+<li>The page also reports the cheapest and fastest real trips across everything found, and whether they are among our 5: the honest test of the ranking.</li>
+</ol>
+<p>Guardrails: password gate; responses cached (the same airports and date cost nothing); hard caps of 20 live searches a day and 90 in total, after which the demo shows predictions only.</p>
+<hr />
+<h2 id="3-results"><span class="gate">03</span>Results</h2>
+<p>All numbers are <strong>out of sample</strong>: models are trained only on data before a cutoff and scored on later months or on things they never saw (real November 2026 schedules, real Google Flights results on new dates).</p>
+<figure><img src="figures/scoreboard.png" alt="Scoreboard of out-of-sample checks against targets." loading="lazy"><figcaption>Scoreboard of out-of-sample checks against targets.</figcaption></figure>
+<p><strong>What works:</strong></p>
+<ul>
+<li><strong>Which flights exist.</strong> Predicted four months ahead, 96.6% of November 2026's real routes (about 4,300 routes, 101 airports) were in our list, and 95.7% of the routes we predicted really flew.</li>
+<li><strong>Whether the best trip is in our top 5.</strong> Against real Google Flights results on 36 test trips, on dates never used for tuning, the fastest real door-to-door trip was in our top 5 <strong>97.2%</strong> of the time. 100% of the real non-stops were listed.</li>
+<li><strong>Price ranges.</strong> The cheapest real price fell inside our predicted range 81.5% of the time (target 80%).</li>
+<li><strong>Speed and cost.</strong> Median search 0.7 s, slowest 1.4 s, across 40 test trips. Cost per prediction: <strong>$0</strong>.</li>
+</ul>
+<p><strong>What doesn't (yet):</strong></p>
+<ul>
+<li><strong>One exact day's price.</strong> A <em>typical</em> fare lands within 20% of one day's real price only 48.5% of the time.</li>
+<li><strong>Exact departure times</strong> three months ahead: 69.2% within 30 minutes (target 80%), because airlines retime flights. The fix was to say how sure we are: times shown as "sure" hit 88.2%.</li>
+</ul>
+<h3 id="the-plot-twist-the-model-wasnt-the-bottleneck">The plot twist: the model wasn't the bottleneck</h3>
+<p>I expected the neural network to win. With week-old prices it scored 53.4% within ±10%. Simply <strong>reusing the last price seen scored 53.3%</strong>. Gradient boosting got 53.7%. Every model tied the naive baseline. What moved the needle was <strong>how fresh the last price was</strong>:</p>
+<figure><img src="figures/price-freshness.png" alt="Accuracy within ±10% by the age of the last price seen." loading="lazy"><figcaption>Accuracy within ±10% by the age of the last price seen.</figcaption></figure>
+<p>So the network's job changed from <em>guessing the price</em> to <strong>knowing when it can promise a price</strong>. With one-day-old prices and the promise rule tuned so every unseen month holds ≥ 90%:</p>
+<table>
+<thead>
+<tr>
+<th>Share of searches we can promise within ±10%</th>
+<th>Trips &lt; 1 month</th>
+<th>1–3 months</th>
+<th>3–6 months (±15%)</th>
+<th>Worst test month</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Convolution network</td>
+<td>48.3%</td>
+<td>49.2%</td>
+<td>–</td>
+<td>90.5%</td>
+</tr>
+<tr>
+<td>Attention over the price grid, 2 networks</td>
+<td>53.7%</td>
+<td>53.8%</td>
+<td>96.4%</td>
+<td>90.6%</td>
+</tr>
+<tr>
+<td><strong>Wider date grid, 4 networks averaged</strong></td>
+<td><strong>56.7%</strong></td>
+<td><strong>57.5%</strong></td>
+<td><strong>96.9%</strong></td>
+<td><strong>90.9%</strong></td>
+</tr>
+</tbody>
+</table>
+<p><em>Test: July–September 2026, 5.28 M public Google Flights prices. Ceiling with perfect selection: 81–84% at under 3 months.</em></p>
+<h3 id="the-live-demo-first-runs-11-dec-2026">The live demo, first runs (11 Dec 2026)</h3>
+<table>
+<thead>
+<tr>
+<th>Trip</th>
+<th>Scenarios ranked</th>
+<th>Real itineraries (1 search)</th>
+<th>Ranking check</th>
+<th>Prices</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>New Haven (06511) → Chicago, Thu 7 Jan 2027</td>
+<td>34 in 1.3 s</td>
+<td>57</td>
+<td>real cheapest <strong>and</strong> fastest trip = our #1 (HVN→ORD, $59)</td>
+<td>inside our range for 1 of 5; 3 of the 4 misses were live fares 37–43% <em>below</em> the quarterly typical fare</td>
+</tr>
+<tr>
+<td>Princeton, NJ → South Florida, Fri 22 Jan 2027</td>
+<td>57 in 1.6 s</td>
+<td>44</td>
+<td>fastest real trip (EWR→FLL) in our 5; cheapest (PHL→FLL, $78) <strong>not</strong></td>
+<td>inside range for 2 of the 3 same-routing matches</td>
+</tr>
+</tbody>
+</table>
+<figure><img src="figures/screens/demo-princeton-miami.png" alt="Princeton → Miami: three scenarios match their routing and two prices fall inside the range. For TTN→FLL the predicted non-stop (0.9 flights a week) doesn't fly that day, and the card says so rather than comparing a different routing." loading="lazy"><figcaption>Princeton → Miami: three scenarios match their routing and two prices fall inside the range. For TTN→FLL the predicted non-stop (0.9 flights a week) doesn't fly that day, and the card says so rather than comparing a different routing.</figcaption></figure>
+<p>These two runs are illustrations, not a benchmark. The scored benchmark is the 36-trip check above.</p>
+<hr />
+<h2 id="4-discussion"><span class="gate">04</span>Discussion</h2>
+<p><strong>What I'd defend.</strong></p>
+<ul>
+<li>The ranking finds the right trips: 97% of the time the fastest real trip is in the top 5, measured on dates the system never saw. That's exactly the property "predict first, check last" needs: the live check only has to confirm the price of a short list that already contains the answer.</li>
+<li>The demo shows it end to end: one search instead of hundreds, and the real best trip shows up among the five.</li>
+</ul>
+<p><strong>What I'd caveat.</strong></p>
+<ul>
+<li><strong>Predicted prices are typical prices, not today's price.</strong> In the New Haven run, 3 of the 4 price misses were live January fares 37–43% <em>below</em> the quarterly typical fare (the fourth was 50% above). That's exactly the freshness finding: without a recent price, nobody (no model I tried) predicts one day's fare well. Hence the live check.</li>
+<li><strong>Small real-results samples.</strong> The Google Flights checks cover 36–39 trips (the free plan allows 250 searches a month). The route and schedule checks are large (thousands of routes); the price-promise tests cover one 2026 dataset of 50 routes and three test months.</li>
+<li><strong>Route data runs through July 2026.</strong> Seasons and schedules after that are predictions, and the watcher catches announced changes.</li>
+<li><strong>Scope:</strong> one way, economy, up to one stop, US only. A multi-airport search returns a capped list, so a route can be missing from it even when it flies (the demo says so).</li>
+</ul>
+<p><strong>Broader implications.</strong> The expensive part of travel search is the live price, not the search logic. A system that knows <em>where</em> to look, and <em>how sure</em> it is, can offer flexible search at about 1% of the brute-force cost. The live checks it buys become, over time, the fresh-price dataset that makes the predictions better: the flywheel and the moat.</p>
+<p><strong>Next.</strong> Store every live check and feed it back into the price model (fresh prices are the ceiling); date windows (the 876-scenario case) on top of the single date; round trips; a "how sure" label on every shown price; Stage 3, booking links.</p>
+<hr />
+<h2 id="5-code-and-reproducibility"><span class="gate">05</span>Code and reproducibility</h2>
+<p><strong>Why the engine isn't in this public repo.</strong> Fairwinds is meant to become a company, so the engine's source and its built data stay private. Course reviewers can read <strong>all of it</strong> two ways, without a GitHub account:</p>
+<ol>
+<li><strong>Source code tab on the live demo</strong> (same password): every file, read-only, with syntax highlighting. It covers the engine, tests, collectors, the price-model experiments, this demo, the feature specs, the decision log, and <code>HISTORY.md</code> (all 93 commits on every branch).</li>
+<li><strong><code>fairwinds-routefinder-source.zip</code></strong> in the course submission: the same files.</li>
+</ol>
+<figure><img src="figures/screens/code-browser.png" alt="The read-only code browser on the demo site." loading="lazy"><figcaption>The read-only code browser on the demo site.</figcaption></figure>
+<p><strong>What is in this public repo:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Path</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>README.md</code></td>
+<td>this report (also rendered as a web page: <code>index.html</code>, served by GitHub Pages)</td>
+</tr>
+<tr>
+<td><code>demo-web/</code></td>
+<td>the demo's web layer: <code>app.py</code> (FastAPI: login, ranking and live-check endpoints, code browser), <code>live.py</code> (the one-search live check and matching), <code>static/</code> (pages)</td>
+</tr>
+<tr>
+<td><code>figures/</code></td>
+<td>the charts (<code>make_figures.py</code> regenerates them from the measured numbers) and screenshots</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Running the engine and the demo</strong> (from the full source; Python 3.12+ and <a href="https://docs.astral.sh/uv/">uv</a>):</p>
+<pre><code class="language-bash">uv sync                                    # install the engine
+uv run routefinder data refresh            # download the public data into data/raw/ and build data/build/atlas.duckdb
+uv run routefinder find --from &quot;New Haven, CT&quot; --to &quot;Chicago&quot; --months jan
+uv run pytest                              # 120 unit tests
+
+# the demo site
+echo &quot;DEMO_PASSWORD=choose-one&quot; &gt;&gt; .env     # and SERPAPI_API_KEY=... for live checks (optional; without it, predictions only)
+uv run --group demo uvicorn demo.app:app --port 8000
+</code></pre>
+<p><code>uv run python -I demo/package.py OUT_DIR</code> builds the deployable folder and the source export. The live site runs on an Azure VM (Ubuntu 24.04, Caddy for HTTPS, a systemd service): about 1–2 s per ranking, 5–60 s per live check.</p>
+<p><strong>Regenerate the charts:</strong> <code>pip install matplotlib &amp;&amp; python figures/make_figures.py</code>.</p>
+<hr />
+<h2 id="6-how-it-was-built"><span class="gate">06</span>How it was built</h2>
+<ul>
+<li><strong>Roles.</strong> I acted as CEO: vision, specs, <strong>21 logged decisions</strong> (what data we may use, targets, what to cut), data sign-ups, and checking results against reality. Claude Code acted as technical co-founder: it wrote and tested the code and ran the experiments.</li>
+<li><strong>Process.</strong> Spec first (3 numbered feature specs); every metric measured out of sample; experiments on their own branches and worktrees, pruned when they didn't pay off. Results go on a dashboard as real numbers only, never estimates.</li>
+<li><strong>Size.</strong> 93 commits since 10 Nov 2026 · 129 Python files · about 17,000 lines of Python · 120 tests.</li>
+<li><strong>Course connections.</strong> The ReLU network and softmax-style output distribution (lectures on neural networks); LLM API use for extracting route announcements (OpenRouter lab); and evaluation discipline: train/test splits by time, baselines before models.</li>
+</ul>
+<h2 id="data-and-ethics">Data and ethics</h2>
+<p>Predictions use free public data only. Live prices in the demo come from Google Flights via SerpApi. They are shown only to password-holding course reviewers, with a hard search cap, and only airport codes and dates are sent. Some licensed data used in research is private and is neither in this repo nor on the demo server.</p>
+<p><em>Built December 2026. Charts and screenshots: real runs; nothing simulated.</em></p>
+</main>
+<footer>Fairwinds Routefinder · Leopold Forest · December 2026 · generated from README.md by build_page.py</footer>
+</body>
+</html>

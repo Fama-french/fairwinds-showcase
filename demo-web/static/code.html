@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fairwinds Routefinder · source code</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.9.0/styles/github-dark.min.css">
+<style>
+  .wrap { max-width: 1400px; }
+  .layout { display: grid; grid-template-columns: 340px 1fr; gap: 16px; height: calc(100vh - 210px); }
+  .tree { overflow: auto; font-family: var(--mono); font-size: 13px; padding: 10px; }
+  .tree details { margin-left: 10px; }
+  .tree summary { cursor: pointer; color: var(--sky); padding: 2px 0; }
+  .tree a { display: block; color: var(--muted); text-decoration: none; padding: 2px 0 2px 14px; white-space: nowrap; }
+  .tree a:hover, .tree a.sel { color: var(--text); background: #0F2440; border-radius: 4px; }
+  .viewer { overflow: auto; padding: 0; }
+  .viewer .path { font-family: var(--mono); font-size: 13px; padding: 10px 14px; border-bottom: 1px solid var(--line); color: var(--sky); position: sticky; top: 0; background: var(--panel); }
+  pre { margin: 0; } pre code.hljs { background: transparent; font-size: 13px; line-height: 1.5; padding: 14px; }
+  .stats { display: flex; gap: 22px; color: var(--muted); font-size: 14px; margin: -8px 0 14px; flex-wrap: wrap; }
+  .stats b { color: var(--text); }
+  input.filter { margin-bottom: 8px; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; height: auto; } .tree { max-height: 40vh; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">Fairwinds <span>Routefinder</span></div>
+    <nav><a href="/">Demo</a><a href="/code">Source code</a><a href="/logout">Log out</a></nav>
+  </header>
+  <div class="kicker">Source code · read only</div>
+  <h2>The whole project, as built</h2>
+  <p class="sub">Engine (<code>src/</code>), tests, data collectors (<code>tools/</code>), the price-model experiments (<code>price-engine/</code>),
+    this demo (<code>demo/</code>), the feature specs and the decision log. Data files and secrets are not included. Start with
+    <a href="#README.md">README.md</a>, <a href="#src/routefinder/search/engine.py">search/engine.py</a> and <a href="#HISTORY.md">HISTORY.md</a> (every commit).</p>
+  <div class="stats" id="stats"></div>
+  <div class="layout">
+    <div class="panel tree"><input class="filter" id="q" placeholder="Filter files…"><div id="tree"></div></div>
+    <div class="panel viewer"><div class="path" id="path">Pick a file</div><pre><code id="src"></code></pre></div>
+  </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.9.0/highlight.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.9.0/languages/powershell.min.js"></script>
+<script>
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const lang = {py: 'python', md: 'markdown', toml: 'ini', ps1: 'powershell', html: 'xml', js: 'javascript', css: 'css', json: 'json', sql: 'sql'};
+let files = [];
+
+function build(list) {
+  const root = {};
+  list.forEach(f => { let n = root; const parts = f.split('/'); parts.forEach((p, i) => { n = n[p] = n[p] || (i === parts.length - 1 ? f : {}); }); });
+  const render = (node, depth) => Object.keys(node).sort((a, b) => (typeof node[a] === 'string') - (typeof node[b] === 'string') || a.localeCompare(b)).map(k =>
+    typeof node[k] === 'string' ? `<a href="#${esc(node[k])}" data-f="${esc(node[k])}">${esc(k)}</a>`
+      : `<details ${depth < 1 || document.getElementById('q').value ? 'open' : ''}><summary>${esc(k)}/</summary>${render(node[k], depth + 1)}</details>`).join('');
+  document.getElementById('tree').innerHTML = render(root, 0);
+}
+
+async function show(f) {
+  if (!f || !files.includes(f)) return;
+  document.querySelectorAll('.tree a').forEach(a => a.classList.toggle('sel', a.dataset.f === f));
+  document.getElementById('path').textContent = f;
+  const r = await fetch('/code/raw?path=' + encodeURIComponent(f));
+  if (r.status === 401) { location.href = '/login'; return; }
+  const text = await r.text();
+  const el = document.getElementById('src');
+  const l = lang[f.split('.').pop()];
+  el.className = l ? 'language-' + l : 'nohighlight';
+  el.removeAttribute('data-highlighted');
+  el.textContent = text;
+  if (l && window.hljs && text.length < 200000) hljs.highlightElement(el);
+  document.querySelector('.viewer').scrollTop = 0;
+}
+
+fetch('/code/files').then(r => r.status === 401 ? (location.href = '/login') : r.json()).then(j => {
+  files = j.files; build(files);
+  const s = j.stats;
+  document.getElementById('stats').innerHTML = `<span><b>${s.files}</b> files</span><span><b>${s.python_files}</b> Python files</span>
+    <span><b>${s.python_lines.toLocaleString('en-US')}</b> lines of Python</span><span><b>${s.test_files}</b> test files</span>`;
+  show(decodeURIComponent(location.hash.slice(1)) || 'README.md');
+});
+window.onhashchange = () => show(decodeURIComponent(location.hash.slice(1)));
+document.getElementById('q').oninput = e => { const q = e.target.value.toLowerCase(); build(files.filter(f => f.toLowerCase().includes(q))); };
+</script>
+</body>
+</html>
