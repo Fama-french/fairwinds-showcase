@@ -10,6 +10,8 @@
 | **Source code** | on the demo site (**Source code** tab, same password) and as a zip in the course submission: the demo, tests, specs and the engine's ranking are readable; the rest of the engine is locked. See [Code and reproducibility](#5-code-and-reproducibility) |
 | **Slides** | [fama-french.github.io/fairwinds-presentation](https://fama-french.github.io/fairwinds-presentation/) |
 | **Talk (video)** | [loom.com/share/f0e4916010174f6f8ec72d7cdd3f4b51](https://www.loom.com/share/f0e4916010174f6f8ec72d7cdd3f4b51) |
+| **Build stats (AI tokens and cost)** | [fama-french.github.io/build-dashboard](https://fama-french.github.io/build-dashboard/): tokens, cost and activity of the AI sessions that built the project |
+| **Timesheet** | [Google Sheet](https://docs.google.com/spreadsheets/d/1KXVSdsiOodOczlOQIYg2m3isP2Id8oVZCyMCOWeZED8/edit?gid=0#gid=0): every working session, with time and whether AI was used |
 
 ![The live demo, 11 Dec 2026. The trip, typed in plain words: "I'm at 165 Whitney Ave in New Haven. I need to be in Miami one of the two weekends after January 10. On Thursday January 21 I'm at my sister's in Princeton, NJ, so I could also leave from there that day. Cheapest is best." Two doors, five possible days, 16 airports in reach, 58 routes: 138 door-to-door scenarios ranked in 2.8 s. The map keeps the top 5 (yellow), then checks only those: 3 live searches instead of 138, and all 5 were found with real prices.](figures/screens/demo-map-top5.png)
 
