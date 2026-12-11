@@ -83,12 +83,12 @@ def scoreboard():
 
 
 def searches():
-    labels = ["Check every scenario live", "Predict first, check top 5\n(round trip)", "This demo: top 5 in one\nmulti-airport search (1 date, one way)"]
+    labels = ["Check every scenario live", "Predict first, check top 5\n(round trip)", "This demo: top 5 in\none search (1 date, one way)"]
     vals = [864, 10, 1]
     fig, ax = plt.subplots(figsize=(10, 3.6))
     y = [2, 1, 0]
     ax.barh(y, vals, color=[MUTED, BLUE, BLUE], height=0.6)
-    notes = ["864 searches · $8.64 per user search", "10 searches · $0.10", "1 search · $0.01"]
+    notes = ["864 searches · $8.64", "10 searches · $0.10", "1 search · $0.01"]
     for yi, v, n in zip(y, vals, notes):
         ax.text(v + 10, yi, n, va="center", color=TEXT, fontsize=11.5, fontweight="bold")
     ax.set_yticks(y, labels, fontsize=11)
